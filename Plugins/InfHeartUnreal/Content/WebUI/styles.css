@@ -739,6 +739,13 @@ button.inline-status:hover { border-color: var(--border-hi); }
 .md-content ul, .md-content ol { margin: 5px 0 9px 20px; padding: 0; }
 .md-content li { margin-bottom: 3px; }
 .md-content hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+.md-table { overflow-x: auto; margin: 9px 0; border: 1px solid var(--border); border-radius: 8px; }
+.md-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.md-table th, .md-table td { padding: 6px 10px; text-align: left; vertical-align: top; }
+.md-table th { background: var(--surface-2); color: var(--text); font-weight: 700; }
+.md-table td { border-top: 1px solid var(--border); }
+.md-table .is-right { text-align: right; }
+.md-table .is-center { text-align: center; }
 
 /* ============================================================================
  * DOCKED UNIFIED FLOATING COMPOSER (Claude Code / Cursor Pattern)

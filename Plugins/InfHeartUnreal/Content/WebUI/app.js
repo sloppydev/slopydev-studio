@@ -323,6 +323,7 @@
     outlinerJsonMode: false,
     currentAssistantCard: null,
     currentMarkdownBuffer: '',
+    isTextAfterTool: false,
     currentThoughtBuffer: '',
     currentTurnChoiceCardRendered: false,
     currentTurnBeforeShot: '',
@@ -546,6 +547,34 @@
     return null;
   }
 
+  // Agents don't send a line break between what they say before and after a tool call.
+  function joinAgentText(buffer, text, isAfterTool) {
+    if (!isAfterTool || !buffer.trim()) return buffer + text;
+    return `${buffer.replace(/\s+$/, '')}\n\n${text.replace(/^[\r\n]+/, '')}`;
+  }
+
+  function splitTableRow(line) {
+    const PIPE = '\u0001';
+    return line.trim().replace(/\\\|/g, PIPE).replace(/^\|/, '').replace(/\|$/, '')
+      .split('|').map(cell => cell.trim().split(PIPE).join('|'));
+  }
+
+  // Reads the table whose header is lines[start]. Null when those lines are not a table.
+  function readTable(lines, start, inline) {
+    const rule = lines[start + 1] || '';
+    if (!lines[start].includes('|') || !rule.includes('|')) return null;
+    const head = splitTableRow(lines[start]);
+    const marks = splitTableRow(rule);
+    if (marks.length !== head.length || !marks.every(m => /^:?-+:?$/.test(m))) return null;
+
+    const aligns = marks.map(m => (m.endsWith(':') ? (m.startsWith(':') ? ' class="is-center"' : ' class="is-right"') : ''));
+    const row = (cells, tag) => `<tr>${aligns.map((cls, i) => `<${tag}${cls}>${inline(cells[i] || '')}</${tag}>`).join('')}</tr>`;
+    let next = start + 2;
+    while (next < lines.length && lines[next].includes('|')) next++;
+    const body = lines.slice(start + 2, next).map(line => row(splitTableRow(line), 'td')).join('');
+    return { next, html: `<div class="md-table"><table><thead>${row(head, 'th')}</thead><tbody>${body}</tbody></table></div>` };
+  }
+
   // --- Rich Markdown Renderer (Clickable /Game/... & Actor:... Links + Copy Buttons) ---
   function renderMarkdown(md) {
     const raw = String(md || '');
@@ -583,6 +612,8 @@
         continue;
       }
       if (!trimmed) { closeList(); continue; }
+      const table = readTable(lines, i, inline);
+      if (table) { closeList(); out.push(table.html); i = table.next - 1; continue; }
       if (/^---+$/.test(trimmed)) { closeList(); out.push('<hr/>'); continue; }
       if (trimmed.startsWith('### ')) { closeList(); out.push(`<h4>${inline(trimmed.slice(4))}</h4>`); continue; }
       if (trimmed.startsWith('## ')) { closeList(); out.push(`<h3>${inline(trimmed.slice(3))}</h3>`); continue; }
@@ -1330,6 +1361,7 @@
       $('transcript').appendChild(card);
       state.currentAssistantCard = card;
       state.currentMarkdownBuffer = '';
+      state.isTextAfterTool = false;
       state.currentThoughtBuffer = '';
       state.currentTurnChoiceCardRendered = false;
       state.currentTurnHadVisualWork = false;
@@ -3934,7 +3966,8 @@
         scrollTranscript();
       } else if (ut === 'agent_message_chunk' && u.content && u.content.text) {
         const card = ensureAssistantCard();
-        state.currentMarkdownBuffer += u.content.text;
+        state.currentMarkdownBuffer = joinAgentText(state.currentMarkdownBuffer, u.content.text, state.isTextAfterTool);
+        state.isTextAfterTool = false;
         const { cleanMarkdown } = extractNextStepsFromMarkdown(state.currentMarkdownBuffer);
         const mdEl = card.querySelector('.md-content');
         mdEl.innerHTML = renderMarkdown(cleanMarkdown);
@@ -3942,6 +3975,7 @@
         setActivityText('Writing response…');
         scrollTranscript();
       } else if (ut === 'tool_call') {
+        state.isTextAfterTool = true;
         const detail = u.rawInput ? JSON.stringify(u.rawInput, null, 2) : '';
         upsertToolCard(u.toolCallId || String(Date.now()), u.title || u.toolCallId, u.status || 'in_progress', u.rawInput, detail);
       } else if (ut === 'tool_call_update') {

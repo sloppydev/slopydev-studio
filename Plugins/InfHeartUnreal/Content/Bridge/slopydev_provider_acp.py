@@ -823,8 +823,9 @@ class SlopyDevAcpAdapter:
                 if itype == "reasoning" and item.get("text"):
                     self.emit_update({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": item["text"] + "\n"}})
                 elif itype == "agent_message" and item.get("text") and etype == "item.completed":
+                    gap = "\n\n" if got_message else ""
                     got_message = True
-                    self.emit_update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": item["text"]}})
+                    self.emit_update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": gap + item["text"]}})
                 elif itype in ("command_execution", "mcp_tool_call", "file_change", "web_search"):
                     title = item.get("command") or item.get("tool") or item.get("server") or itype
                     if itype == "mcp_tool_call":
