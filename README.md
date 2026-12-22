@@ -1,8 +1,12 @@
 # SLOPYDEV Studio for Unreal Engine 5.9
 
-[![SLOPYDEV building a campsite in Unreal, sped up](docs/demo/preview.webp)](docs/demo/slopydev-demo.mp4)
+![SLOPYDEV building a campsite in Unreal, sped up](docs/demo/preview.webp)
 
-*One message in a new, empty project. Claude built this campsite in about 21 minutes; the preview is cut and sped up. [Watch the one-minute clip](docs/demo/slopydev-demo.mp4).*
+*One message in a new, empty project. Claude built this campsite in about 21 minutes; the preview is cut and sped up.*
+
+The full one-minute clip (no sound):
+
+https://github.com/user-attachments/assets/2545789b-7a32-4fc6-aea3-9bf46179a069
 
 An AI studio inside the Unreal editor. Chat with an AI agent in a docked panel, and it builds in your open level: it places and edits actors, writes Blueprints and C++, makes 3D models and checks its own work.
 
