@@ -14,7 +14,7 @@
 class FSlopyDevErrorLogger
 {
 public:
-	static FString GetPluginVersion() { return TEXT("2.4.0"); }
+	static FString GetPluginVersion() { return TEXT("2.5.0"); }
 
 	/** Appends an error record directly to agent_errors.jsonl without spawning a subprocess. */
 	static void LogError(

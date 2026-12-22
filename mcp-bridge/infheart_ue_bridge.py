@@ -35,6 +35,13 @@ try:
 except Exception:
     _ERR_LOG_MOD = None
 
+# Puts right small mistakes in tool calls, the same way as inside the SLOPYDEV window.
+_RELAY_MOD = None
+try:
+    import slopydev_mcp_relay as _RELAY_MOD  # type: ignore
+except ImportError:
+    _RELAY_MOD = None
+
 for _stream in (sys.stdin, sys.stdout, sys.stderr):
     if _stream is not None and hasattr(_stream, "reconfigure"):
         try:
@@ -478,6 +485,14 @@ class StdioBridgeServer:
 
         return {"isError": True, "content": [{"type": "text", "text": f"Unknown bridge tool: {name}"}]}
 
+    def _forward_tool_call(self, params: dict[str, Any]) -> dict[str, Any]:
+        def post(message: dict[str, Any]) -> dict[str, Any]:
+            return self.upstream.forward("tools/call", message["params"], timeout=180.0)
+
+        if _RELAY_MOD is None:
+            return post({"params": params})
+        return _RELAY_MOD.call_tool({"params": params}, post) or {"result": {}}
+
     def handle_message(self, msg: dict[str, Any]) -> None:
         method = msg.get("method")
         req_id = msg.get("id")
@@ -535,7 +550,7 @@ class StdioBridgeServer:
                 self._failed_tools = failed_set
             target_label = str(tool_args.get("tool_name") or tool_name) if isinstance(tool_args, dict) else tool_name
             try:
-                up = self.upstream.forward("tools/call", params, timeout=180.0)
+                up = self._forward_tool_call(params)
                 if "error" in up:
                     err = up["error"]
                     err_msg = str(err.get("message", "Upstream MCP error"))

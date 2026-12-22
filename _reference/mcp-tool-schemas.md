@@ -8,6 +8,8 @@ description: Compact routing index for the 8 SLOPYDEV C++ toolsets, bridge contr
 
 UE 5.9 MCP (`http://127.0.0.1:8000/mcp` or external stdio bridge [infheart_ue_bridge.py](../mcp-bridge/infheart_ue_bridge.py)) runs in progressive discovery mode. Use `describe_tools` on only the toolset your active stage needs.
 
+Agents started by SLOPYDEV (Google and Claude), and agents on the external bridge, reach Unreal through `slopydev_mcp_relay.py`. It corrects clear mistakes in a call (`folder` for `folderPath`, missing `arguments`) and says so in the reply; the corrections are counted in `%LOCALAPPDATA%\SlopyDev\logs\tool_repairs.jsonl`. Google's agent sees this connection as `slopydev-unreal`.
+
 ## 1. Bridge Control Tools (`unreal-infheart` external CLI)
 - `infheart_bridge_status` — verify live UE 5.9 editor discovery and active port
 - `infheart_bridge_reconnect` — rescan `%LOCALAPPDATA%\InfHeartUnreal\instances\*.json` and reconnect
@@ -25,6 +27,7 @@ UE 5.9 MCP (`http://127.0.0.1:8000/mcp` or external stdio bridge [infheart_ue_br
 | `InfHeartUnrealEditor.InfHeartDiagnosticsToolset` | `GetEditorDiagnostics`, `GetRecentLogs`, `RunMapCheck`, `ReadProjectMemory`, `SaveProjectMemory` | All stages (health & QA) |
 | `InfHeartUnrealEditor.InfHeartFoliageToolset` | `ListFoliageTypes`, `ScatterFoliageInBounds`, `EraseFoliageInBounds` | World/Environment tasks |
 | `InfHeartUnrealEditor.InfHeartEnhancedInputToolset` | `CreateInputAction`, `CreateInputMappingContext`, `AddInputKeyMapping`, `InspectInputMappingContext` | Gameplay tasks |
+| `FabToolset.FabToolset` (Epic, ships with 5.9) | `SearchFabListings` (`bFreeOnly`), `GetFabListingDetails`, `SearchFabMyLibrary`, `InstallFabListing`, `FabSignIn` | Before building or generating an asset; install only what the user picked |
 
 ## 3. Key Epic UE 5.9 Native Toolsets (`AllToolsets`)
 - **Assets & Meshes:** `AssetToolset`, `StaticMeshToolset`, `SkeletalMeshToolset`, `ActorToolset`, `LevelToolset`

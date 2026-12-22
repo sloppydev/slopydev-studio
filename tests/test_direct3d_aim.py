@@ -112,3 +112,24 @@ def test_graph_renders_one_view_per_angle():
     assert sum(r["count"] for r in rigs) == len(aim.COARSE.angles()) == 100
     assert {(r["start_yaw"], r["yaw"]) for r in rigs} == {(-60.0, 120.0)}
     assert all(link[0] in graph for n in graph.values() for link in n["inputs"].values() if isinstance(link, list))
+
+
+def ring(height: float, radius: float, count: int = 64) -> List[Tuple[float, float, float]]:
+    return [(radius * math.cos(2 * math.pi * i / count), height, radius * math.sin(2 * math.pi * i / count)) for i in range(count)]
+
+
+BARREL = [point for step in range(40) for point in ring(step / 39 - 0.5, 0.3 + 0.1 * math.sin(math.pi * step / 39))]
+
+
+def test_a_barrel_looks_the_same_from_every_side() -> None:
+    assert aim.is_round(BARREL)
+
+
+@pytest.mark.parametrize("points", [
+    BOX,
+    [(x * scale, y, z * scale) for x, y, z in BARREL for scale in (1.0,)] + [(0.6, y / 50, 0.0) for y in range(-10, 10)],  # a handle
+    [(x, y, z * 0.7) for x, y, z in BARREL],  # flattened
+    [],
+])
+def test_other_shapes_do_not(points: List[Tuple[float, float, float]]) -> None:
+    assert not aim.is_round(points)

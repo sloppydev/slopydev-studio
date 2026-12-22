@@ -154,3 +154,27 @@ def test_agent_is_told_not_to_blindly_retry(editors, monkeypatch):
     result = sent[0]["result"]
     assert result["isError"] is True
     assert "NOT repeated" in result["content"][0]["text"]
+
+
+def test_outside_agents_get_the_same_repairs(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    server = bridge.StdioBridgeServer()
+    refused = (
+        'Function "GetActorsInFolder" was called with unrecognized parameter(s) [folder]. '
+        "Valid parameters: [folderPath]. Retry with corrected parameter names."
+    )
+    replies = [
+        {"result": {"isError": True, "content": [{"type": "text", "text": refused}]}},
+        {"result": {"content": [{"type": "text", "text": "ok"}]}},
+    ]
+    seen, sent = [], []
+    monkeypatch.setattr(server.upstream, "forward", lambda method, params, timeout: seen.append(params) or replies.pop(0))
+    monkeypatch.setattr(server, "_emit", sent.append)
+    call = {"tool_name": "GetActorsInFolder", "toolset_name": "A.B", "arguments": {"folder": "X"}}
+
+    server.handle_message(
+        {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "call_tool", "arguments": call}}
+    )
+
+    assert seen[1]["arguments"]["arguments"] == {"folderPath": "X"}
+    assert sent[0]["result"]["content"][0]["text"] == "ok"

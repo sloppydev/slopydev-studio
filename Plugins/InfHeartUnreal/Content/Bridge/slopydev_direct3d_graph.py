@@ -455,6 +455,7 @@ def build_finish_graph(
     mirror_front_to_back: bool = True,
     front_camera: Optional[Dict[str, Any]] = None,
     back_camera: Optional[Dict[str, Any]] = None,
+    is_round: bool = False,
     remove_background_model: str = "birefnet.safetensors",
     filename_prefix: str,
 ) -> Graph:
@@ -464,6 +465,7 @@ def build_finish_graph(
     together with `sheet_boxes` in SHEET_ORDER. With a front picture only, `mirror_front_to_back` colours
     the unseen side from the mirrored picture; otherwise it takes colour grown from the seen side.
     `front_camera` and the opposite `back_camera` are for a picture that was not drawn straight from the front.
+    `is_round` is for an object that looks the same from every side: its front picture then colours the sides too.
     """
     names = [name for name in SHEET_ORDER if name in views]
     if not names:
@@ -517,6 +519,9 @@ def build_finish_graph(
         mirrored = [add(f"mirrored_{part}", "ImageFlip", image=[f"{part}_front", 0], flip_method="y-axis: horizontally")
                     for part in ("framed", "framed_mask")]
         add_view("mirror", "back", *mirrored)
+        if is_round:
+            for side in ("left", "right"):
+                add_view(f"side_{side}", side, framed, framed_mask)
 
     def batch(nid: str, class_type: str, slot: str, items: List[List[Any]]) -> List[Any]:
         if len(items) == 1:

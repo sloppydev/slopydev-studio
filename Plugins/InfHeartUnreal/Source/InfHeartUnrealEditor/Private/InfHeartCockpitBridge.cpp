@@ -240,7 +240,9 @@ FString UInfHeartCockpitBridge::BuildContextBlock(
 {
 	FString Ctx = TEXT("<slopydev-unreal-context>\n");
 	Ctx += TEXT("Host: SLOPYDEV Studio for Unreal Engine 5.9 (Native C++ Plugin + UE 5.9 ModelContextProtocol).\n");
-	Ctx += TEXT("Connected MCP Server: unreal-mcp (42+ Epic UE 5.9 Toolsets + 8 SLOPYDEV C++ Toolsets including InfHeartTripoToolset and InfHeartDirect3DToolset). IMPORTANT: Always pass \"arguments\": {} (JSON object) to call_tool even for zero-argument tools.\n");
+	const FString ServerName = AcpHost.IsValid() ? AcpHost->GetMcpServerName() : TEXT("unreal-mcp");
+	Ctx += FString::Printf(TEXT("Connected MCP Server: %s. Use this one for every Unreal call, also if you see others that reach Unreal.\n"), *ServerName);
+	Ctx += TEXT("It offers (42+ Epic UE 5.9 Toolsets + 8 SLOPYDEV C++ Toolsets including InfHeartTripoToolset and InfHeartDirect3DToolset). IMPORTANT: Always pass \"arguments\": {} (JSON object) to call_tool even for zero-argument tools.\n");
 	Ctx += TEXT("Core Discipline: Inspect before editing; use BlueprintDslToolset for Blueprints, InfHeartBatchEditToolset for single-undo multi-actor edits, InfHeartSpatialToolset.AuditLevelCollisionsAndPlayability + VerifySceneContract for full collision/PlayerStart/grounding/NavMesh/playability QA, InfHeartCaptureToolset.CaptureActorMultiAngle for non-destructive 4-angle visual verification, InfHeartTripoToolset for Tripo Cloud 3D, and InfHeartDirect3DToolset for free local ComfyUI Direct3D-V3 1.1 3D generation + auto PBR/GeometryScript/LODs.\n");
 
 	if (const FString ProviderRule = UInfHeartDirect3DToolset::GetProviderRuleText(); !ProviderRule.IsEmpty())

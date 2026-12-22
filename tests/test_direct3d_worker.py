@@ -65,12 +65,21 @@ class FakeComfy:
         self.polls_until_done = 1
         self.node_errors: Dict[str, Any] = {}
         self.fail_finish = False
+        self.gpu_failures = 0  # how many of the next runs fail
+        self.gpu_message = "aimdo memory compile error"
+        self.freed: List[Dict[str, Any]] = []
         self.object_info = json.loads((pathlib.Path(__file__).parent / "data" / "comfy_nodes.json").read_text("utf-8"))
         self.url = ""
 
     # -- what a run produces ------------------------------------------------
     def finish(self, prompt_id: str, graph: Dict[str, Any]) -> None:
         is_finish = "save" in graph
+        if self.gpu_failures > 0:
+            self.gpu_failures -= 1
+            self.history[prompt_id] = {"prompt": [1, prompt_id, graph], "outputs": {}, "status": {
+                "status_str": "error", "completed": False, "messages": [
+                    ["execution_error", {"node_type": "KSampler", "exception_message": self.gpu_message}]]}}
+            return
         if is_finish and self.fail_finish:
             self.history[prompt_id] = {"prompt": [1, prompt_id, graph], "outputs": {}, "status": {
                 "status_str": "error", "completed": False, "messages": [
@@ -146,6 +155,9 @@ def make_handler(comfy: FakeComfy) -> type:
                 comfy.submitted.append(body["prompt"])
                 comfy.running.append([len(comfy.submitted), body["prompt_id"], body["prompt"]])
                 self._json({"prompt_id": body["prompt_id"], "node_errors": comfy.node_errors})
+            elif self.path == "/free":
+                comfy.freed.append(body)
+                self._json({})
             elif self.path == "/interrupt":
                 comfy.interrupted.append(body["prompt_id"])
                 self._json({})
@@ -160,6 +172,7 @@ def comfy(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> Iterator[F
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "appdata"))
     monkeypatch.setattr(d3djobs, "_ws_client", None)
     monkeypatch.setattr(d3djobs, "POLL_SEC", 0.02)
+    monkeypatch.setattr(d3djobs, "FREE_WAIT_SEC", 0.01)
     monkeypatch.setattr(d3djobs, "MISSING_GRACE_SEC", 0.1)
     monkeypatch.setattr(d3djobs, "OFFLINE_GRACE_SEC", 0.1)
     fake = FakeComfy()
@@ -263,6 +276,35 @@ def test_failed_texture_pass_keeps_the_sculpt(comfy, capsys, monkeypatch, pictur
     assert result["ok"] and not result["textured"] and not result["game_ready"]
     assert result["triangles"] == 150_000
     assert "texture pass failed" in result["warnings"][-1] and "low_8gb" in result["warnings"][-1]
+
+
+@pytest.mark.parametrize("message", ["aimdo memory compile error", "CUDA out of memory", "cuDNN error: CUDA error 999",
+                                     "Allocation on device failed, not enough memory"])
+def test_a_graphics_memory_failure_is_cleared_and_tried_once_more(comfy, capsys, monkeypatch, picture, tmp_path, message):
+    comfy.gpu_failures, comfy.gpu_message = 1, message
+    result = single(capsys, monkeypatch, comfy, picture, tmp_path)
+
+    assert result["ok"] and result["textured"], result
+    assert comfy.freed == [{"unload_models": True}]  # keeps the finished steps, so the second run is shorter
+    assert any("trying once more" in str(e.get("stage")) for e in result["_events"])
+    sculpts = [e["prompt_id"] for e in result["_events"] if str(e.get("stage", "")).startswith("Queued in ComfyUI")]
+    assert len(sculpts) == 2 and result["prompt_id"] == sculpts[-1]
+
+
+def test_a_second_graphics_failure_stops_and_says_what_to_do(comfy, capsys, monkeypatch, picture, tmp_path):
+    comfy.gpu_failures = 5
+    result = single(capsys, monkeypatch, comfy, picture, tmp_path)
+
+    assert not result["ok"] and len(comfy.submitted) == 2
+    assert "Restart ComfyUI" in str(result)
+
+
+def test_other_failures_are_not_repeated(comfy, capsys, monkeypatch, picture, tmp_path):
+    comfy.gpu_failures, comfy.gpu_message = 5, "The picture shows a mushroom room with no shape"
+    result = single(capsys, monkeypatch, comfy, picture, tmp_path)
+
+    assert not result["ok"] and len(comfy.submitted) == 1 and comfy.freed == []
+    assert "memory" not in str(result.get("error"))
 
 
 # ---------------------------------------------------------------------------
@@ -505,3 +547,26 @@ def test_transparent_background_becomes_plain_grey(tmp_path):
         assert im.mode == "RGB" and im.getpixel((0, 0)) == (229, 229, 229) and im.getpixel((20, 20)) == (200, 50, 20)
     PIL_Image.new("RGB", (4, 4)).save(tmp_path / "solid.png")
     assert worker.without_transparency(tmp_path / "solid.png", tmp_path) == tmp_path / "solid.png"
+
+
+def test_a_round_object_gets_its_sides_from_the_front_picture(comfy, capsys, monkeypatch, picture, tmp_path):
+    monkeypatch.setattr(d3daim, "read_glb_points", lambda _path: BOX)
+    monkeypatch.setattr(d3daim, "score_views", lambda _picture, views: [0.0] * len(views))
+    monkeypatch.setattr(d3daim, "is_round", lambda _points: True)
+
+    result = single(capsys, monkeypatch, comfy, picture, tmp_path)
+
+    graph = next(g for g in comfy.submitted if "save" in g)
+    yaws = sorted(node["inputs"]["mode.yaw"] % 360 for name, node in graph.items()
+                  if name in ("camera_front", "camera_mirror", "camera_side_left", "camera_side_right"))
+    assert result["textured"] and yaws == [0.0, 90.0, 180.0, 270.0]
+    assert len(graph["pictures"]["inputs"]) == len(graph["masks"]["inputs"]) == len(graph["cameras"]["inputs"]) == 4
+
+
+def test_other_objects_do_not_get_a_front_on_their_sides(comfy, capsys, monkeypatch, picture, tmp_path):
+    monkeypatch.setattr(d3daim, "read_glb_points", lambda _path: BOX)
+    monkeypatch.setattr(d3daim, "score_views", lambda _picture, views: [0.0] * len(views))
+
+    single(capsys, monkeypatch, comfy, picture, tmp_path)
+
+    assert not any("side_" in name for name in next(g for g in comfy.submitted if "save" in g))

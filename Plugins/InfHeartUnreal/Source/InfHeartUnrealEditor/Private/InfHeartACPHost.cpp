@@ -77,12 +77,12 @@ namespace
 		return TEXT("python.exe");
 	}
 
-	FString FindSlopyDevAdapterScript()
+	FString FindBridgeScript(const TCHAR* FileName)
 	{
 		if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("InfHeartUnreal")))
 		{
 			const FString Bundled = FPaths::ConvertRelativePathToFull(
-				FPaths::Combine(Plugin->GetContentDir(), TEXT("Bridge"), TEXT("slopydev_provider_acp.py")));
+				FPaths::Combine(Plugin->GetContentDir(), TEXT("Bridge"), FileName));
 			if (FPaths::FileExists(Bundled))
 			{
 				return Bundled;
@@ -395,6 +395,46 @@ bool FInfHeartACPHost::LaunchInteractiveGoogleLoginTerminal()
 	return LaunchProviderLoginTerminal(TEXT("google"));
 }
 
+FString FInfHeartACPHost::GetMcpServerName() const
+{
+	// Google's agent prefers an "unreal-mcp" entry from its own settings over the one it is given,
+	// so the relay needs a name of its own there.
+	const bool bUsesRelay = SelectedProvider == TEXT("google") && !FindBridgeScript(TEXT("slopydev_mcp_relay.py")).IsEmpty();
+	return bUsesRelay ? TEXT("slopydev-unreal") : TEXT("unreal-mcp");
+}
+
+TArray<TSharedPtr<FJsonValue>> FInfHeartACPHost::MakeMcpServers() const
+{
+	TArray<TSharedPtr<FJsonValue>> McpServers;
+	if (ActiveMcpUrl.IsEmpty())
+	{
+		return McpServers;
+	}
+	TSharedRef<FJsonObject> UnrealMcp = MakeShared<FJsonObject>();
+	UnrealMcp->SetStringField(TEXT("name"), GetMcpServerName());
+	const FString RelayScript = FindBridgeScript(TEXT("slopydev_mcp_relay.py"));
+	if (SelectedProvider == TEXT("google") && !RelayScript.IsEmpty())
+	{
+		TArray<TSharedPtr<FJsonValue>> Args;
+		for (const FString& Arg : { FString(TEXT("-u")), RelayScript, FString(TEXT("--url")), ActiveMcpUrl })
+		{
+			Args.Add(MakeShared<FJsonValueString>(Arg));
+		}
+		UnrealMcp->SetStringField(TEXT("command"), FindPythonExe());
+		UnrealMcp->SetArrayField(TEXT("args"), Args);
+		UnrealMcp->SetArrayField(TEXT("env"), TArray<TSharedPtr<FJsonValue>>());
+	}
+	else
+	{
+		// The other agents run through slopydev_provider_acp.py, which starts the relay itself.
+		UnrealMcp->SetStringField(TEXT("type"), TEXT("http"));
+		UnrealMcp->SetStringField(TEXT("url"), ActiveMcpUrl);
+		UnrealMcp->SetArrayField(TEXT("headers"), TArray<TSharedPtr<FJsonValue>>());
+	}
+	McpServers.Add(MakeShared<FJsonValueObject>(UnrealMcp));
+	return McpServers;
+}
+
 bool FInfHeartACPHost::Connect(const FString& McpServerUrl, const FString& WorkingDir, const FString& ResumeSessionId)
 {
 	Disconnect();
@@ -432,7 +472,7 @@ bool FInfHeartACPHost::Connect(const FString& McpServerUrl, const FString& Worki
 	}
 	else
 	{
-		const FString AdapterScript = FindSlopyDevAdapterScript();
+		const FString AdapterScript = FindBridgeScript(TEXT("slopydev_provider_acp.py"));
 		if (AdapterScript.IsEmpty())
 		{
 			EmitSimpleStatus(TEXT("error"), TEXT("SLOPYDEV multi-provider adapter script (Content/Bridge/slopydev_provider_acp.py) is missing."));
@@ -539,14 +579,36 @@ void FInfHeartACPHost::Authenticate(const FString& MethodId)
 	SendJsonRpcRequest(TEXT("authenticate"), Params, TEXT("authenticate:") + MethodId);
 }
 
+bool FInfHeartACPHost::IsStarting() const
+{
+	if (!Process.IsValid() || IsConnected())
+	{
+		return false;
+	}
+	for (const TPair<int32, FString>& Request : PendingRequests)
+	{
+		if (Request.Value == TEXT("initialize") || Request.Value == TEXT("session/new") || Request.Value == TEXT("session/load"))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FInfHeartACPHost::SendPrompt(
 	const FString& ContextBlock,
 	const FString& UserText,
 	const TArray<FInfHeartImageAttachment>& Images)
 {
+	if (IsStarting())
+	{
+		// Not an error: the cockpit holds the message and sends it when the session opens.
+		EmitSimpleStatus(TEXT("connecting"), TEXT("The agent is still starting. Your message goes out when it is ready."));
+		return false;
+	}
 	if (!IsConnected())
 	{
-		EmitSimpleStatus(TEXT("error"), TEXT("Cannot send prompt: Gemini CLI ACP session is not ready."));
+		EmitSimpleStatus(TEXT("error"), TEXT("The agent is not running, so your message was not sent. Start a new chat to restart it."));
 		return false;
 	}
 	if (bTurnInFlight)
@@ -586,6 +648,7 @@ bool FInfHeartACPHost::SendPrompt(
 
 	bTurnInFlight = true;
 	bHadErrorInTurn = false;
+	bTurnCancelled = false;
 	CurrentTurnId = FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(10);
 	SendJsonRpcRequest(TEXT("session/prompt"), Params, TEXT("session/prompt"));
 	return true;
@@ -610,6 +673,7 @@ void FInfHeartACPHost::CancelTurn()
 			TEXT(""),
 			TEXT("agent_loop_or_abort"));
 	}
+	bTurnCancelled = true;
 	TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 	Params->SetStringField(TEXT("sessionId"), SessionId);
 	SendJsonRpcNotification(TEXT("session/cancel"), Params);
@@ -626,6 +690,34 @@ void FInfHeartACPHost::SetModel(const FString& ModelId)
 	SendJsonRpcRequest(TEXT("session/set_model"), Params, TEXT("session/set_model"));
 }
 
+FString FInfHeartACPHost::GetAgentMode(const FString& ModeId) const
+{
+	const bool bWeDecide = SelectedProvider == TEXT("google") && ModeId.Equals(TEXT("auto"), ESearchCase::IgnoreCase);
+	return bWeDecide ? FString(TEXT("default")) : ModeId;
+}
+
+void FInfHeartACPHost::ShowChosenMode(const TSharedRef<FJsonObject>& Payload) const
+{
+	if (GetAgentMode(CurrentModeId) == CurrentModeId || !Payload->HasTypedField<EJson::Array>(TEXT("configOptions")))
+	{
+		return;
+	}
+	for (const TSharedPtr<FJsonValue>& Value : Payload->GetArrayField(TEXT("configOptions")))
+	{
+		const TSharedPtr<FJsonObject> Option = Value.IsValid() ? Value->AsObject() : nullptr;
+		FString OptionId, ShownMode;
+		if (!Option.IsValid() || !Option->TryGetStringField(TEXT("id"), OptionId) || OptionId != TEXT("mode"))
+		{
+			continue;
+		}
+		// Replace only the stand-in we asked for. If the agent moved to another mode itself, show that.
+		if (Option->TryGetStringField(TEXT("currentValue"), ShownMode) && ShownMode == GetAgentMode(CurrentModeId))
+		{
+			Option->SetStringField(TEXT("currentValue"), CurrentModeId);
+		}
+	}
+}
+
 void FInfHeartACPHost::SetMode(const FString& ModeId)
 {
 	CurrentModeId = ModeId;
@@ -633,7 +725,7 @@ void FInfHeartACPHost::SetMode(const FString& ModeId)
 
 	TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 	Params->SetStringField(TEXT("sessionId"), SessionId);
-	Params->SetStringField(TEXT("modeId"), ModeId);
+	Params->SetStringField(TEXT("modeId"), GetAgentMode(ModeId));
 	SendJsonRpcRequest(TEXT("session/set_mode"), Params, TEXT("session/set_mode"));
 }
 
@@ -646,7 +738,7 @@ void FInfHeartACPHost::SetConfigOption(const FString& ConfigId, const FString& V
 	TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
 	Params->SetStringField(TEXT("sessionId"), SessionId);
 	Params->SetStringField(TEXT("configId"), ConfigId);
-	Params->SetStringField(TEXT("value"), Value);
+	Params->SetStringField(TEXT("value"), ConfigId == TEXT("mode") ? GetAgentMode(Value) : Value);
 	SendJsonRpcRequest(TEXT("session/set_config_option"), Params, TEXT("session/set_config_option"));
 }
 
@@ -736,7 +828,8 @@ bool FInfHeartACPHost::Tick(float DeltaTime)
 		TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
 		Payload->SetNumberField(TEXT("exitCode"), ExitCode.GetValue());
 		Payload->SetStringField(TEXT("stderr"), StderrSummary.Right(2000));
-		if (ExitCode.GetValue() != 0)
+		constexpr int32 ClosedByWindows = 0x40010004; // The program was closed from outside, such as at shutdown. Not a crash.
+		if (ExitCode.GetValue() != 0 && ExitCode.GetValue() != ClosedByWindows)
 		{
 			bHadEnvErrorForProvider = true;
 			FSlopyDevErrorLogger::LogError(
@@ -869,17 +962,7 @@ void FInfHeartACPHost::HandleRpcResponse(
 			PendingResumeSessionId.Empty();
 			TSharedRef<FJsonObject> NewParams = MakeShared<FJsonObject>();
 			NewParams->SetStringField(TEXT("cwd"), ActiveWorkingDir);
-			TArray<TSharedPtr<FJsonValue>> McpServers;
-			if (!ActiveMcpUrl.IsEmpty())
-			{
-				TSharedRef<FJsonObject> UnrealMcp = MakeShared<FJsonObject>();
-				UnrealMcp->SetStringField(TEXT("name"), TEXT("unreal-mcp"));
-				UnrealMcp->SetStringField(TEXT("type"), TEXT("http"));
-				UnrealMcp->SetStringField(TEXT("url"), ActiveMcpUrl);
-				UnrealMcp->SetArrayField(TEXT("headers"), TArray<TSharedPtr<FJsonValue>>());
-				McpServers.Add(MakeShared<FJsonValueObject>(UnrealMcp));
-			}
-			NewParams->SetArrayField(TEXT("mcpServers"), McpServers);
+			NewParams->SetArrayField(TEXT("mcpServers"), MakeMcpServers());
 			SendJsonRpcRequest(TEXT("session/new"), NewParams, TEXT("session/new"));
 			return;
 		}
@@ -915,17 +998,7 @@ void FInfHeartACPHost::HandleRpcResponse(
 		TSharedRef<FJsonObject> SessionParams = MakeShared<FJsonObject>();
 		SessionParams->SetStringField(TEXT("cwd"), ActiveWorkingDir);
 
-		TArray<TSharedPtr<FJsonValue>> McpServers;
-		if (!ActiveMcpUrl.IsEmpty())
-		{
-			TSharedRef<FJsonObject> UnrealMcp = MakeShared<FJsonObject>();
-			UnrealMcp->SetStringField(TEXT("name"), TEXT("unreal-mcp"));
-			UnrealMcp->SetStringField(TEXT("type"), TEXT("http"));
-			UnrealMcp->SetStringField(TEXT("url"), ActiveMcpUrl);
-			UnrealMcp->SetArrayField(TEXT("headers"), TArray<TSharedPtr<FJsonValue>>());
-			McpServers.Add(MakeShared<FJsonValueObject>(UnrealMcp));
-		}
-		SessionParams->SetArrayField(TEXT("mcpServers"), McpServers);
+		SessionParams->SetArrayField(TEXT("mcpServers"), MakeMcpServers());
 
 		if (!PendingResumeSessionId.IsEmpty())
 		{
@@ -976,20 +1049,25 @@ void FInfHeartACPHost::HandleRpcResponse(
 				TEXT("ACP provider connected and session became ready"),
 				SelectedProvider);
 		}
+		if (GetAgentMode(CurrentModeId) != CurrentModeId)
+		{
+			SetMode(CurrentModeId); // The agent started in its own Auto. Move it to the mode where it asks us.
+		}
+		ShowChosenMode(ReadyObj);
 		EmitUiEvent(TEXT("session_ready"), ReadyObj);
 	}
 	else if (Kind == TEXT("session/prompt"))
 	{
 		bTurnInFlight = false;
-		if (bHadErrorInTurn)
+		if (bHadErrorInTurn && !bTurnCancelled)
 		{
 			FSlopyDevErrorLogger::LogResolution(
 				TEXT("self_healed_turn"),
 				FString::Printf(TEXT("turn:%s"), *CurrentTurnId),
 				TEXT("Prompt turn finished cleanly after an earlier in-turn error"),
 				SelectedProvider);
-			bHadErrorInTurn = false;
 		}
+		bHadErrorInTurn = false;
 		EmitUiEvent(TEXT("turn_complete"), ResultObj.IsValid() ? ResultObj.ToSharedRef() : MakeShared<FJsonObject>());
 	}
 	else if (Kind.StartsWith(TEXT("authenticate:")))
@@ -1005,6 +1083,7 @@ void FInfHeartACPHost::HandleRpcResponse(
 		Payload->SetStringField(TEXT("kind"), Kind);
 		Payload->SetStringField(TEXT("model"), CurrentModelId);
 		Payload->SetStringField(TEXT("mode"), CurrentModeId);
+		ShowChosenMode(Payload);
 		EmitUiEvent(TEXT("config_updated"), Payload);
 	}
 }
@@ -1022,7 +1101,12 @@ void FInfHeartACPHost::HandleRpcNotification(const FString& Method, const TShare
 		{
 			FString UpdType, StatusStr, TitleStr;
 			UpdObj->TryGetStringField(TEXT("sessionUpdate"), UpdType);
-			if (UpdType == TEXT("tool_call_update") || UpdType == TEXT("tool_call"))
+			if (UpdType == TEXT("config_option_update"))
+			{
+				ShowChosenMode(UpdObj.ToSharedRef());
+			}
+			// Opening an old chat replays its history outside a turn. Those results were logged when they happened.
+			if (bTurnInFlight && (UpdType == TEXT("tool_call_update") || UpdType == TEXT("tool_call")))
 			{
 				UpdObj->TryGetStringField(TEXT("status"), StatusStr);
 				UpdObj->TryGetStringField(TEXT("title"), TitleStr);
@@ -1042,7 +1126,8 @@ void FInfHeartACPHost::HandleRpcNotification(const FString& Method, const TShare
 					|| LowOut.Contains(TEXT("expected object parameter"))
 					|| LowOut.Contains(TEXT("unknown tool:"));
 
-				if (bLooksFailed)
+				// Stopping a turn makes the agent report its open calls as failed. That is what you asked for, not an error.
+				if (bLooksFailed && !bTurnCancelled)
 				{
 					bHadErrorInTurn = true;
 					if (!TitleStr.IsEmpty())
@@ -1061,7 +1146,7 @@ void FInfHeartACPHost::HandleRpcNotification(const FString& Method, const TShare
 						CurrentTurnId,
 						TitleStr);
 				}
-				else if (StatusStr.Equals(TEXT("completed"), ESearchCase::IgnoreCase) && !TitleStr.IsEmpty() && FailedToolsInSession.Remove(TitleStr) > 0)
+				else if (!bLooksFailed && StatusStr.Equals(TEXT("completed"), ESearchCase::IgnoreCase) && !TitleStr.IsEmpty() && FailedToolsInSession.Remove(TitleStr) > 0)
 				{
 					FSlopyDevErrorLogger::LogResolution(
 						TEXT("self_healed_tool"),
@@ -1091,9 +1176,8 @@ void FInfHeartACPHost::HandleReverseRpcRequest(
 		}
 		if (StrId.IsEmpty()) StrId = FGuid::NewGuid().ToString();
 
-		// Auto-approve in yolo or auto mode so unattended builds are not blocked
-		if (CurrentModeId.Equals(TEXT("yolo"), ESearchCase::IgnoreCase) ||
-			CurrentModeId.Equals(TEXT("auto"), ESearchCase::IgnoreCase))
+		// Only yolo answers everything here. In Auto the cockpit decides, and asks before what cannot be undone.
+		if (CurrentModeId.Equals(TEXT("yolo"), ESearchCase::IgnoreCase))
 		{
 			FString BestOptionId;
 			if (Params->HasTypedField<EJson::Array>(TEXT("options")))
@@ -1122,6 +1206,7 @@ void FInfHeartACPHost::HandleReverseRpcRequest(
 		TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
 		Payload->SetStringField(TEXT("requestId"), StrId);
 		Payload->SetObjectField(TEXT("params"), Params);
+		Payload->SetStringField(TEXT("mode"), CurrentModeId);
 		EmitUiEvent(TEXT("permission_request"), Payload);
 	}
 	else if (Method == TEXT("elicitation/create") && Params.IsValid())

@@ -50,6 +50,10 @@ POLL_SEC = 3.0
 OFFLINE_GRACE_SEC = 45.0
 MISSING_GRACE_SEC = 12.0
 MIN_ALIGNMENT = 0.80
+FREE_WAIT_SEC = 4.0  # ComfyUI clears its memory between jobs, about once a second
+
+OUT_OF_MEMORY = re.compile(r"out of memory|allocat\w* .*memory|\bOOM\b", re.I)
+GPU_STUCK = re.compile(r"\baimdo\b|\bcudnn\b|\bcublas\b|\bcuda err(?:or)?\b|\bCUDA_ERROR", re.I)
 
 MODEL_EXTS = (".glb", ".gltf", ".fbx", ".obj", ".ply", ".stl")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".tga")
@@ -65,8 +69,10 @@ NODE_WEIGHTS = {
 class JobError(Exception):
     """A job that did not produce a mesh. `resumable` means ComfyUI may still have or finish it."""
 
-    def __init__(self, message: str, prompt_id: str = "", resumable: bool = False, cancelled: bool = False) -> None:
+    def __init__(self, message: str, prompt_id: str = "", resumable: bool = False, cancelled: bool = False,
+                 is_gpu_trouble: bool = False) -> None:
         super().__init__(message)
+        self.is_gpu_trouble = is_gpu_trouble
         self.prompt_id = prompt_id
         self.resumable = resumable
         self.cancelled = cancelled
@@ -212,6 +218,7 @@ class PromptState(NamedTuple):
     entry: Optional[Dict[str, Any]] = None
     ahead: int = 0
     detail: str = ""
+    is_gpu_trouble: bool = False
 
 
 def _history_error(entry: Dict[str, Any]) -> PromptState:
@@ -224,14 +231,21 @@ def _history_error(entry: Dict[str, Any]) -> PromptState:
             return PromptState("cancelled", entry, detail="The job was cancelled in ComfyUI.")
         if name == "execution_error":
             where = data.get("node_type") or f"node {data.get('node_id')}"
-            return PromptState("error", entry, detail=describe_failure(where, str(data.get("exception_message") or "")))
+            reason = str(data.get("exception_message") or "")
+            return PromptState("error", entry, detail=describe_failure(where, reason), is_gpu_trouble=is_gpu_failure(reason))
     return PromptState("error", entry, detail="ComfyUI reported an error without details.")
+
+
+def is_gpu_failure(message: str) -> bool:
+    return bool(OUT_OF_MEMORY.search(message) or GPU_STUCK.search(message))
 
 
 def describe_failure(where: str, message: str) -> str:
     text = f"ComfyUI failed in {where}: {message.strip()[:600]}"
-    if re.search(r"out of memory|allocat\w* .*memory|OOM", message, re.I):
+    if OUT_OF_MEMORY.search(message):
         text += " (The GPU ran out of memory: close other GPU programs or use VramProfile 'low_8gb'.)"
+    elif GPU_STUCK.search(message):
+        text += " (The graphics card stopped working for ComfyUI. Restart ComfyUI, then make the model again.)"
     return text
 
 
@@ -388,7 +402,7 @@ def follow_prompt(
             if state.kind == "done" and state.entry is not None:
                 return state.entry
             if state.kind in ("error", "cancelled"):
-                raise JobError(state.detail, prompt_id, cancelled=state.kind == "cancelled")
+                raise JobError(state.detail, prompt_id, cancelled=state.kind == "cancelled", is_gpu_trouble=state.is_gpu_trouble)
             if state.kind in ("offline", "missing"):
                 if trouble_kind != state.kind or trouble_since is None:
                     trouble_kind, trouble_since = state.kind, now
@@ -424,6 +438,36 @@ def run_prompt(
     run_limit_sec: float,
     on_queued: Any = None,
     job_id: str = "",
+) -> Tuple[str, Dict[str, Any]]:
+    """Runs a graph and returns (prompt_id, history entry). A graphics memory failure is cleared and tried once more."""
+    try:
+        return _run_once(base_url, graph, start, end, label, run_limit_sec, on_queued, job_id)
+    except JobError as exc:
+        if not exc.is_gpu_trouble or not _unload_models(base_url):
+            raise
+        emit_event({"event": "progress", "prompt_id": job_id or exc.prompt_id, "status": "running", "progress": start,
+                    "stage": "The graphics card had trouble. Its memory was cleared, trying once more..."})
+    return _run_once(base_url, graph, start, end, label, run_limit_sec, on_queued, job_id)
+
+
+def _unload_models(base_url: str) -> bool:
+    """Empties ComfyUI's graphics memory but keeps the steps it already finished, so a second run is shorter."""
+    code, _resp, _err = comfy_http_json(base_url, "/free", "POST", {"unload_models": True})
+    if code != 200:
+        return False
+    time.sleep(FREE_WAIT_SEC)
+    return True
+
+
+def _run_once(
+    base_url: str,
+    graph: Dict[str, Any],
+    start: int,
+    end: int,
+    label: str,
+    run_limit_sec: float,
+    on_queued: Any,
+    job_id: str,
 ) -> Tuple[str, Dict[str, Any]]:
     """Submits a graph and waits for it. Returns (prompt_id, history entry)."""
     client_id = f"{OUTPUT_PREFIX}{uuid.uuid4().hex[:12]}"
@@ -633,7 +677,7 @@ def aimed_cameras(
             raise
         return d3daim.Aim(), {}, [f"The picture's angle could not be checked, so it was used as a straight front view: {exc}"]
     if (aim.yaw, aim.pitch) == (0.0, 0.0):
-        return aim, {}, []
+        return aim, {"is_round": d3daim.is_round(points)}, []
     return aim, {"front_camera": d3daim.framed_camera(points, aim.yaw, aim.pitch),
                  "back_camera": d3daim.framed_camera(points, aim.yaw + 180.0, -aim.pitch)}, []
 

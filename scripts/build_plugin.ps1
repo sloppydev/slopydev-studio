@@ -67,9 +67,9 @@ try {
         throw "RunUAT BuildPlugin failed with exit code $LASTEXITCODE"
     }
 
-    # Ensure WebUI, Bridge, Skills, and Resources folders are always present in packaged output
+    # Ensure WebUI, Bridge, Python, Skills, and Resources folders are always present in packaged output
     $srcRoot = Split-Path $PluginFile -Parent
-    foreach ($sub in @("Content\WebUI", "Content\Bridge", "Skills", "Resources")) {
+    foreach ($sub in @("Content\WebUI", "Content\Bridge", "Content\Python", "Skills", "Resources")) {
         $srcSub = Join-Path $srcRoot $sub
         $dstSub = Join-Path $OutputDir $sub
         if (Test-Path $srcSub) {

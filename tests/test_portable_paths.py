@@ -47,6 +47,11 @@ def test_projects_come_from_unreals_recent_list(
     assert error_log.discover_ue_projects() == [game.resolve()]
 
 
+def test_grok_approves_everything_only_in_full_auto() -> None:
+    source = pathlib.Path(acp.__file__).read_text(encoding="utf-8")
+    assert re.findall(r'if self\.current_mode (.+?):.*\n\s+cmd\.append\("--always-approve"\)', source) == ['== "bypassPermissions"']
+
+
 def test_claude_starts_with_its_safety_check_on() -> None:
     source = pathlib.Path(acp.__file__).read_text(encoding="utf-8")
     assert re.findall(r'self\.current_mode = "(\w+)"', source) == ["auto", "auto", "auto"]

@@ -53,12 +53,37 @@ for _stream in (sys.stdin, sys.stdout, sys.stderr):
         except Exception:
             pass
 
-CURRENT_PLUGIN_VERSION = "2.4.0"
+CURRENT_PLUGIN_VERSION = "2.5.0"
+CHAT_PROVIDERS = frozenset({"google", "claude", "chatgpt", "grok"})
 MAX_LEDGER_BYTES = 20 * 1024 * 1024  # Rotate cleanly at 20 MB
 
 # Built-in registry of SLOPYDEV bugs already fixed in code (used to distinguish historical
 # solved bugs from open bugs AND automatically detect regressions on newer versions).
 BUILTIN_KNOWN_FIXES: List[Dict[str, Any]] = [
+    {
+        "match_regex": r"cannot\s+send\s+prompt:\s*gemini\s+cli\s+acp\s+session\s+is\s+not\s+ready",
+        "fixed_in_version": "2.5.0",
+        "fixed_at": "2026-12-22T15:00:00Z",
+        "fix_commit": "pending",
+        "fix_note": "The cockpit now holds an early message and sends it when the agent is ready.",
+        "nature": "bridge_crash",
+    },
+    {
+        "match_regex": r"cli\s+provider\s+exited\s+\(1073807364\)",
+        "fixed_in_version": "2.5.0",
+        "fixed_at": "2026-12-22T15:00:00Z",
+        "fix_commit": "pending",
+        "fix_note": "Not a crash: Windows closed the agent, such as at shutdown. The plugin no longer logs it.",
+        "nature": "engine_noise",
+    },
+    {
+        "match_regex": r"the\s+following\s+properties\s+could\s+not\s+be",
+        "fixed_in_version": "2.5.0",
+        "fixed_at": "2026-12-22T15:00:00Z",
+        "fix_commit": "pending",
+        "fix_note": "slopydev_mcp_relay.py asks again for the properties that can be read.",
+        "nature": "mcp_tool_error",
+    },
     {
         "match_regex": r"charmap['\"]?\s+codec\s+can'?t\s+encode",
         "fixed_in_version": "2.1.1",
@@ -77,10 +102,10 @@ BUILTIN_KNOWN_FIXES: List[Dict[str, Any]] = [
     },
     {
         "match_regex": r"expected\s+object\s+parameter:\s*arguments",
-        "fixed_in_version": "2.0.0",
-        "fixed_at": "2026-12-19T14:00:00Z",
-        "fix_commit": "726e22b",
-        "fix_note": "Injected mandatory 'arguments: {}' instruction into SLOPYDEV context block & MCP bridge auto-coercion.",
+        "fixed_in_version": "2.5.0",
+        "fixed_at": "2026-12-22T14:00:00Z",
+        "fix_commit": "pending",
+        "fix_note": "slopydev_mcp_relay.py puts the call into the right shape before Unreal sees it. The 2.0.0 fix only asked the agent.",
         "nature": "mcp_tool_error",
     },
     {
@@ -323,6 +348,17 @@ def append_event(event: Dict[str, Any]) -> Dict[str, Any]:
     return ev
 
 
+def is_replayed_failure(event: Dict[str, Any]) -> bool:
+    """Up to 2.4.0, opening an old chat logged its failed calls again, without a turn or a session."""
+    return (
+        event.get("kind") == "error"
+        and event.get("source") == "mcp_tool"
+        and event.get("provider") in CHAT_PROVIDERS
+        and not event.get("turn_id")
+        and not event.get("session_id")
+    )
+
+
 def load_events() -> List[Dict[str, Any]]:
     p = ledger_path()
     if not p.is_file():
@@ -334,7 +370,7 @@ def load_events() -> List[Dict[str, Any]]:
             continue
         try:
             obj = json.loads(s)
-            if isinstance(obj, dict):
+            if isinstance(obj, dict) and not is_replayed_failure(obj):
                 out.append(obj)
         except Exception:
             continue

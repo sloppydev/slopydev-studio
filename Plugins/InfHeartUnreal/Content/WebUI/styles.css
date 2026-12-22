@@ -714,6 +714,10 @@ button.inline-status:hover { border-color: var(--border-hi); }
 .perm-title { font-weight: 700; color: var(--amber-fg); margin-bottom: 5px; font-size: 12.5px; }
 .perm-desc { font-family: var(--mono); font-size: 11.5px; color: var(--text); margin-bottom: 9px; white-space: pre-wrap; max-height: 170px; overflow-y: auto; }
 .perm-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.perm-where { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 7px; overflow-wrap: anywhere; }
+.perm-warning { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 7px; }
+.perm-decision { color: var(--muted); font-size: 11.5px; }
+.perm-note { max-width: 860px; width: 100%; margin: 0 auto; font-size: 11.5px; color: var(--muted); }
 
 /* Rich Markdown */
 .md-content pre {

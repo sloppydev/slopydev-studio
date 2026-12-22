@@ -154,6 +154,7 @@ button:disabled { transform: none !important; box-shadow: none !important; }
 }
 .hero-sub { color: var(--text-2); }
 .starter-grid { gap: 11px; }
+.starter-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .starter-card, .ns-item, .choice-opt {
   position: relative; overflow: hidden; background: var(--card-fill); box-shadow: var(--raise-1);
   transition: transform 420ms var(--spring), border-color 180ms ease, box-shadow 260ms var(--glide), background-color var(--fast) ease;

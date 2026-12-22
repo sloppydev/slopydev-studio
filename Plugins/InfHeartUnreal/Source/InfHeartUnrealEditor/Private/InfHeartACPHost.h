@@ -62,6 +62,16 @@ public:
 	void SetSelectedProvider(const FString& ProviderId);
 	FString GetSelectedProvider() const { return SelectedProvider; }
 
+	/** Name under which the current agent sees Unreal's tools. */
+	FString GetMcpServerName() const;
+
+	/** The mode the agent itself is told to use. Google's own Auto deletes files without asking, so for Google our Auto
+	 *  runs its "default" mode: it asks us first, and the cockpit answers for safe steps and shows you the rest. */
+	FString GetAgentMode(const FString& ModeId) const;
+
+	/** Keeps showing "auto" in the mode menu while the agent reports the mode it was really given. */
+	void ShowChosenMode(const TSharedRef<FJsonObject>& Payload) const;
+
 	/** Starts ACP agent, runs initialize, and creates (or resumes via session/load) an ACP session wired to McpServerUrl. */
 	bool Connect(const FString& McpServerUrl, const FString& WorkingDir, const FString& ResumeSessionId = TEXT(""));
 
@@ -69,6 +79,8 @@ public:
 	void Disconnect();
 
 	bool IsConnected() const { return bInitialized && !SessionId.IsEmpty(); }
+	/** True from launch until the first chat session opens or fails to open. */
+	bool IsStarting() const;
 	bool IsTurnActive() const { return bTurnInFlight; }
 	FString GetSessionId() const { return SessionId; }
 	FString GetCurrentModel() const { return CurrentModelId; }
@@ -125,6 +137,9 @@ private:
 	FTSTicker::FDelegateHandle TickerHandle;
 	FOnUiEventJson OnUiEvent;
 
+	/** The Unreal connection handed to the agent: through the repairing relay where the agent supports it. */
+	TArray<TSharedPtr<FJsonValue>> MakeMcpServers() const;
+
 	FString ActiveMcpUrl;
 	FString ActiveWorkingDir;
 	FString PendingResumeSessionId;
@@ -139,6 +154,7 @@ private:
 	bool bInitialized = false;
 	bool bTurnInFlight = false;
 	bool bHadErrorInTurn = false;
+	bool bTurnCancelled = false;
 	bool bHadEnvErrorForProvider = false;
 	FString CurrentTurnId;
 	TSet<FString> FailedToolsInSession;

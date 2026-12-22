@@ -382,7 +382,14 @@ class SlopyDevAcpAdapter:
         if not self.mcp_url:
             return ""
         cfg_path = self.temp_dir / "unreal_mcp.json"
-        cfg = {"mcpServers": {"unreal-mcp": {"type": "http", "url": self.mcp_url}}}
+        # The relay puts right small mistakes in tool calls before they cost a step.
+        relay = pathlib.Path(__file__).resolve().parent / "slopydev_mcp_relay.py"
+        server = (
+            {"command": sys.executable, "args": ["-u", str(relay), "--url", self.mcp_url]}
+            if relay.is_file()
+            else {"type": "http", "url": self.mcp_url}
+        )
+        cfg = {"mcpServers": {"unreal-mcp": server}}
         cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
         return str(cfg_path)
 
@@ -524,7 +531,7 @@ class SlopyDevAcpAdapter:
                 cmd.extend(["--model", self.current_model])
             if self.current_effort:
                 cmd.extend(["--reasoning-effort", self.current_effort])
-            if self.current_mode in ("auto", "bypassPermissions"):
+            if self.current_mode == "bypassPermissions":  # Auto keeps Grok's own check, which refuses what cannot be undone
                 cmd.append("--always-approve")
             elif self.current_mode:
                 cmd.extend(["--permission-mode", self.current_mode])

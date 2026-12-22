@@ -213,6 +213,7 @@ FString SInfHeartCockpitWidget::LoadBundledWebUIHtml() const
 	};
 	AppendWebUIFile(Css, TEXT("styles.css"));
 	AppendWebUIFile(Css, TEXT("feel.css"));
+	AppendWebUIFile(Js, TEXT("approvals.js")); // First: app.js uses it.
 	AppendWebUIFile(Js, TEXT("app.js"));
 	AppendWebUIFile(Js, TEXT("feel.js"));
 
