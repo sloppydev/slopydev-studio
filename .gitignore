@@ -1,0 +1,26 @@
+# Unreal Engine UAT BuildPlugin staging & compiled output
+Build/
+Intermediate/
+DerivedDataCache/
+Saved/
+
+# Generated skill mirror (canonical source is gemini-extension/skills/; synced by scripts/build_plugin.ps1)
+Plugins/InfHeartUnreal/Skills/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Transient swarm locks & heavy binary run downloads (keep markdown/manifests/checks tracked)
+runs/.ue-editor.lock
+runs/.swarm.guard
+runs/*/LOCK.json
+runs/*/02_tripo_generate/raw/
+*.glb
+*.fbx
+*.zip
+
+# Local visualization output
+_tools/viz.html
+_tools/workspace-graph.jsonl

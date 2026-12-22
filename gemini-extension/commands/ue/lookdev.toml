@@ -1,0 +1,8 @@
+description = "Perform a non-destructive multi-angle visual lookdev and Lumen lighting critique & refinement pass."
+prompt = """
+Activate the `materials-lumen-and-lookdev` skill for: {{args}}
+1. Capture clean offscreen visuals using `InfHeartCaptureToolset.CaptureActiveViewportClean` and (if an actor is named or selected) `CaptureActorMultiAngle` — NEVER hijack the user's viewport camera.
+2. Audit PBR roughness/albedo values, key/fill/sky lighting balance, Lumen GI bounce, ExponentialHeightFog, and PostProcess exposure.
+3. Apply targeted refinements via `MaterialToolset` / `MaterialInstanceToolset` / `InfHeartBatchEditToolset` (`set_light`, `set_material`).
+4. Re-capture from the exact same offscreen POV to prove visual improvement.
+"""

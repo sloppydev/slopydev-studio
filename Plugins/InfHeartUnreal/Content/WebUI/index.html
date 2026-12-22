@@ -1,0 +1,1070 @@
+<!doctype html>
+<html lang="en" data-theme="ue5-slate">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SLOPYDEV · Unreal Engine 5.9</title>
+<!--__INFHEART_STYLES__-->
+</head>
+<body>
+<div id="app" class="app-shell">
+  <!-- SINGLE COMPACT 42px STUDIO TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"></polygon>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </div>
+        <span class="brand-name">SLOPYDEV</span>
+        <span class="brand-divider">/</span>
+        <span class="brand-project" id="projectSubtitle">Connecting…</span>
+      </div>
+
+      <div class="session-wrap" title="Switch or resume a saved conversation">
+        <svg class="select-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <select id="sessionSelect" class="ghost-select session-select" aria-label="Session">
+          <option value="">Current Thread</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <!-- Live Token & Cost Consumption Meter Trigger -->
+      <div class="popover-anchor">
+        <button id="btnUsageMeter" class="usage-pill" title="Live Token Consumption, Context Window & Estimated Cost">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+          </svg>
+          <span class="usage-pill-text">
+            <span id="usagePillTokens">0 tok</span>
+            <span class="usage-sep">·</span>
+            <span id="usagePillCost">$0.00</span>
+          </span>
+          <span class="usage-micro-track"><span id="usageMicroFill" class="usage-micro-fill" style="width:0%"></span></span>
+        </button>
+
+        <div id="usagePopover" class="popover-card popover-usage hidden">
+          <div class="pop-head">
+            <span>Usage &amp; Cost Meter</span>
+            <button id="btnResetUsage" class="btn-subtle-xs" title="Reset session token & cost counters">Reset</button>
+          </div>
+          <div class="usage-hero-row">
+            <div>
+              <div class="usage-big-cost" id="usageTotalCost">$0.0000</div>
+              <div class="usage-billing-note" id="usageBillingNote">Included in Subscription (API equiv.)</div>
+            </div>
+            <div class="usage-turns-badge" id="usageTurnsBadge">0 turns</div>
+          </div>
+
+          <div class="usage-ctx-block">
+            <div class="usage-ctx-head">
+              <span>Context Window</span>
+              <span class="mono-dim" id="usageCtxLabel">0 / 1.0M (0%)</span>
+            </div>
+            <div class="usage-bar-track"><div id="usageCtxFill" class="usage-bar-fill" style="width:0%"></div></div>
+          </div>
+
+          <div id="usageRateLimitBlock" class="usage-rl-block hidden">
+            <div class="usage-ctx-head">
+              <span>Subscription Quota</span>
+              <span class="mono-dim" id="usageRlLabel">5h: 0% · 7d: 0%</span>
+            </div>
+            <div class="usage-bar-track"><div id="usageRlFill" class="usage-bar-fill is-purple" style="width:0%"></div></div>
+          </div>
+
+          <div class="usage-grid">
+            <div class="usage-cell"><span>Input</span><strong id="uStatIn">0</strong></div>
+            <div class="usage-cell"><span>Output</span><strong id="uStatOut">0</strong></div>
+            <div class="usage-cell"><span>Cache Read</span><strong id="uStatCacheR">0</strong></div>
+            <div class="usage-cell"><span>Cache Write</span><strong id="uStatCacheW">0</strong></div>
+            <div class="usage-cell"><span>Reasoning</span><strong id="uStatReas">0</strong></div>
+            <div class="usage-cell"><span>Last Turn</span><strong id="uStatLast">$0.00</strong></div>
+          </div>
+
+          <div id="usageProviderList" class="usage-prov-list"></div>
+          <div class="pop-foot">
+            <span id="usageSourceNote" class="mono-dim">Exact CLI telemetry + fallback est.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Subscription Switcher & Runtime Health Popover -->
+      <div class="popover-anchor">
+        <button id="btnStatusMenu" class="status-pill is-muted" title="Switch Subscription (Google Ultra · Claude · ChatGPT · Grok) & Runtime Status">
+          <span class="s-dot" id="unifiedStatusDot"></span>
+          <span id="unifiedStatusLabel">Connecting</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+
+        <div id="statusPopover" class="popover-card popover-subs hidden">
+          <div class="pop-head">
+            <span>Subscriptions (CLI OAuth)</span>
+            <button id="btnReconnect" class="btn-subtle-xs" title="Reconnect active CLI & MCP">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <span>Reconnect</span>
+            </button>
+          </div>
+
+          <div id="providerList" class="provider-list"></div>
+
+          <div class="pop-divider"></div>
+          <div class="pop-head pop-subhead">
+            <span>3D Asset Generation Providers</span>
+            <button id="btnTripoRefresh" class="btn-subtle-xs" title="Verify Tripo & local ComfyUI Direct3D status">Verify</button>
+          </div>
+          <div id="tripoAuthBox" class="tripo-auth-box">
+            <div class="tripo-auth-top">
+              <div class="prov-badge p-tripo">3D</div>
+              <div class="tripo-auth-meta">
+                <div class="tripo-auth-title">
+                  <span>Tripo 3D Cloud</span>
+                  <span id="tripoStatusBadge" class="inline-status is-muted"><span class="s-dot"></span><span id="tripoStatusText">Checking…</span></span>
+                </div>
+                <div id="tripoAuthSub" class="prov-sub">Checking credentials…</div>
+              </div>
+            </div>
+            <div id="tripoProfilesRow" class="tripo-profiles-row hidden"></div>
+            <div class="tripo-auth-actions">
+              <button id="btnSelect3DProvTripo" class="btn-subtle-xs" title="Set Tripo Cloud as active 3D provider">Active</button>
+              <button id="btnOpenTripoModal" class="btn-accent-xs" title="Open Tripo 3D Cloud Generator">Generate</button>
+              <button id="btnTripoLogin" class="btn-subtle-xs" title="Sign in via Tripo browser OAuth (tripo login)">OAuth</button>
+              <button id="btnTripoToggleKey" class="btn-subtle-xs" title="Store a Tripo API key encrypted via Windows DPAPI">API Key</button>
+            </div>
+            <div id="tripoKeyForm" class="tripo-key-form hidden">
+              <input id="tripoApiKeyInput" type="password" class="studio-input" placeholder="Paste tsk_... Tripo API key (encrypted via DPAPI)" autocomplete="off" />
+              <div class="tripo-key-row">
+                <select id="tripoRegionSelect" class="studio-select">
+                  <option value="ov">Global (openapi.tripo3d.ai)</option>
+                  <option value="cn">China (openapi.tripo3d.com)</option>
+                </select>
+                <button id="btnTripoSaveKey" class="btn-accent-xs">Verify &amp; Save</button>
+                <button id="btnTripoClearKey" class="btn-subtle-xs hidden" title="Remove saved DPAPI key override">Clear</button>
+              </div>
+              <div id="tripoKeyFeedback" class="tripo-key-feedback"></div>
+            </div>
+          </div>
+
+          <div id="d3dAuthBox" class="tripo-auth-box" style="margin-top:6px">
+            <div class="tripo-auth-top">
+              <div class="prov-badge p-d3d">D3D</div>
+              <div class="tripo-auth-meta">
+                <div class="tripo-auth-title">
+                  <span>Direct3D-V3 1.1 <em class="muted-tag">(Local · Free)</em></span>
+                  <span id="d3dStatusBadge" class="inline-status is-muted"><span class="s-dot"></span><span id="d3dStatusText">Checking…</span></span>
+                </div>
+                <div id="d3dAuthSub" class="prov-sub">ComfyUI http://127.0.0.1:8188</div>
+              </div>
+            </div>
+            <label class="d3d-always" title="Agents reuse a fitting project asset, build simple or exact-size shapes themselves, and use Direct3D for organic, detailed or picture-based models. They can never start a paid Tripo job. Stays on after restarts.">
+              <input type="checkbox" class="js-always-d3d" />
+              <span class="d3d-always-track"></span>
+              <span><strong>Smart free 3D</strong><em>Agents build simple shapes, Direct3D does the rest</em></span>
+            </label>
+            <label class="d3d-always" title="Direct3D jobs, also those started by agents, run on a rented Google Colab machine with an RTX PRO 6000 Blackwell (G4). Uses your Colab compute units. The machine is switched off after each job.">
+              <input type="checkbox" class="js-colab-pipe" />
+              <span class="d3d-always-track"></span>
+              <span><strong>Run on Google Colab (Blackwell)</strong><em>Uses your Colab units, this PC is the fallback</em></span>
+            </label>
+            <div class="tripo-auth-actions">
+              <button id="btnSelect3DProvLocal" class="btn-subtle-xs" title="Set Local ComfyUI Direct3D-V3 1.1 as active 3D provider">Use Local</button>
+              <button id="btnOpenD3DModal" class="btn-accent-xs" title="Open Local Direct3D-V3 1.1 Studio">Generate</button>
+              <button id="btnD3DRefresh" class="btn-subtle-xs" title="Run ComfyUI & Direct3D node health check">Health</button>
+              <button id="btnD3DToggleCfg" class="btn-subtle-xs" title="Configure ComfyUI URL & API workflow folder">Settings</button>
+            </div>
+            <div id="d3dCfgForm" class="tripo-key-form hidden">
+              <input id="d3dUrlInput" class="studio-input" placeholder="http://127.0.0.1:8188" value="http://127.0.0.1:8188" />
+              <input id="d3dWorkflowDirInput" class="studio-input" placeholder="Exported ComfyUI API workflows folder (optional)" />
+              <div class="tripo-key-row">
+                <button id="btnD3DSaveCfg" class="btn-accent-xs">Save &amp; Health Check</button>
+              </div>
+              <div id="d3dCfgFeedback" class="tripo-key-feedback"></div>
+            </div>
+          </div>
+
+          <div class="pop-divider"></div>
+          <div class="pop-rows">
+            <div class="pop-row">
+              <span class="pop-k">Active Auth</span>
+              <button id="authPill" class="inline-status is-warn">
+                <span class="s-dot"></span>
+                <span id="authLabel">Checking…</span>
+              </button>
+            </div>
+            <div class="pop-row">
+              <span class="pop-k">UE 5.9 MCP</span>
+              <span id="mcpPill" class="inline-status is-muted">
+                <span class="s-dot"></span>
+                <span id="mcpLabel">Starting…</span>
+              </span>
+            </div>
+            <div class="pop-row">
+              <span class="pop-k">Agent CLI</span>
+              <span id="acpPill" class="inline-status is-muted">
+                <span class="s-dot"></span>
+                <span id="acpLabel">Offline</span>
+              </span>
+            </div>
+            <div class="pop-row">
+              <span class="pop-k">Live Coding</span>
+              <span id="lcPopStatus" class="pop-v">Checking…</span>
+            </div>
+          </div>
+          <div class="pop-foot">
+            <span id="quotaReadout" class="mono-dim">SLOPYDEV · UE 5.9 Native Bridge</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1-Click Unified 3D Asset Studio (Tripo Cloud + Local Direct3D-V3 1.1) -->
+      <button id="btnTripoTopbar" class="tool-btn" title="3D Asset Studio — Tripo Cloud or Local ComfyUI Direct3D-V3 1.1 → Auto-Import, PBR, Cleanup & LODs (/tripo, /direct3d)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+          <line x1="12" y1="22.08" x2="12" y2="12"></line>
+        </svg>
+        <span id="tripoTopbarLabel">3D</span>
+      </button>
+
+      <!-- 1-Click C++ Live Coding Compile -->
+      <div class="split-btn" id="liveCodingGroup">
+        <button id="btnLiveCoding" class="tool-btn" title="Trigger Unreal Engine C++ Live Coding Recompile (Ctrl+Alt+F11)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span id="liveCodingLabel">Compile</span>
+        </button>
+        <button id="btnLiveCodingConsole" class="tool-btn split-tail" title="Open Live Coding Console Window" aria-label="Open Live Coding Console">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+        </button>
+      </div>
+
+      <!-- Command Palette Trigger -->
+      <button id="btnCmdPalette" class="tool-btn" title="Open Studio Command Palette, Guided Wizards & Roles (Ctrl+K)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <kbd class="kbd-hint">Ctrl K</kbd>
+      </button>
+
+      <!-- New Thread -->
+      <button id="btnNewChat" class="icon-btn" title="Start New Thread">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+      </button>
+
+      <!-- Theme Switcher -->
+      <div class="popover-anchor">
+        <button id="btnThemeMenu" class="icon-btn" title="Switch Studio Theme (UE5 Slate / Midnight / High Contrast)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path><path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path><path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+        </button>
+        <div id="themePopover" class="popover-card popover-sm hidden">
+          <div class="pop-head"><span>Studio Theme</span></div>
+          <div class="theme-list">
+            <button class="theme-opt active" data-theme-pick="ue5-slate">
+              <span class="swatch swatch-ue5"></span>
+              <div><strong>UE 5.9 Slate</strong><small>Native Unreal graphite</small></div>
+            </button>
+            <button class="theme-opt" data-theme-pick="midnight">
+              <span class="swatch swatch-midnight"></span>
+              <div><strong>Midnight Studio</strong><small>Linear obsidian ink</small></div>
+            </button>
+            <button class="theme-opt" data-theme-pick="high-contrast">
+              <span class="swatch swatch-hc"></span>
+              <div><strong>High Contrast</strong><small>True OLED crisp</small></div>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inspector Toggle -->
+      <button id="btnDrawer" class="icon-btn" title="Toggle Scene Outliner, Toolsets, Logs, Memory & History">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="15" y1="3" x2="15" y2="21"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace-body">
+    <main class="chat-column">
+      <!-- Live Sticky Execution Roadmap / Stage Stepper -->
+      <div id="planBar" class="plan-bar hidden">
+        <div class="plan-inner">
+          <div class="plan-header" id="planHeader">
+            <div class="plan-title-wrap">
+              <span class="plan-pulse"></span>
+              <span id="planTitleText">Execution Plan</span>
+            </div>
+            <div class="plan-right">
+              <span id="planProgress" class="plan-badge">0/0</span>
+              <button id="btnTogglePlan" class="btn-ghost-xs" title="Collapse/Expand Plan">▾</button>
+            </div>
+          </div>
+          <div id="stageStepper" class="stage-stepper hidden"></div>
+          <ul id="planList" class="plan-list"></ul>
+        </div>
+      </div>
+
+      <!-- Editorial Transcript Viewport -->
+      <div class="transcript-wrap">
+        <div id="transcript" class="transcript">
+          <div class="hero-empty" id="welcomeHero">
+            <div class="hero-badge">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"></polygon>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+              <span>SLOPYDEV · Unreal Engine 5.9 · Google · Claude · ChatGPT · Grok</span>
+            </div>
+            <h1>What are we building today?</h1>
+            <p class="hero-sub">
+              Direct your live Unreal level, C++ classes, Blueprints, lighting, and PIE playtests across any of your AI subscriptions.
+              Type <code>/</code> for wizards, <code>@</code> to mention actors or assets, or paste reference art with <code>Ctrl+V</code>.
+            </p>
+            <div class="starter-grid" id="starterGrid"></div>
+          </div>
+        </div>
+        <button id="btnJumpLatest" class="jump-latest hidden" title="Scroll to bottom">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
+          <span>Latest</span>
+        </button>
+      </div>
+
+      <!-- Docked Composer Container -->
+      <div class="composer-dock">
+        <!-- Desk pet: the Slopydev avatar. feel.js switches is-working / is-done, feel.css moves it. -->
+        <div class="pet-perch">
+          <button id="slopyPet" class="slopy-pet" type="button" title="Slopy · click to pat, /pet to hide" aria-label="Pat Slopy, the desk pet">
+            <svg viewBox="0 0 122 122" aria-hidden="true">
+              <defs>
+                <clipPath id="petDisc"><circle cx="61" cy="61" r="59"/></clipPath>
+                <clipPath id="petEyeL"><circle cx="48.4" cy="38.8" r="3.4"/></clipPath>
+                <clipPath id="petEyeR"><circle cx="57.1" cy="38.8" r="3.2"/></clipPath>
+              </defs>
+              <circle class="pet-disc" cx="61" cy="61" r="59"/>
+              <g clip-path="url(#petDisc)">
+                <g class="pet-wood">
+                  <path d="M25.5 64.5V92.7M25.5 82H44.5M28.3 82V99.6M43.1 82V99.6"/>
+                </g>
+                <path class="pet-ink pet-arm-far" d="M51 78.6L69.4 82.6"/>
+                <path class="pet-ink" d="M43.5 57Q39.5 68 38.6 80.6H55.3V99.6H60.7"/>
+                <g class="pet-wood">
+                  <path d="M51.2 88.7H104M98.6 88.7V101"/>
+                </g>
+                <path class="pet-ink" d="M59.4 86H72.8M79.2 86.8H95.2M87.1 73V86"/>
+                <rect class="pet-solid" x="71.6" y="45.6" width="31" height="28.4" rx="3.2"/>
+                <rect class="pet-bezel" x="74.2" y="48.2" width="25.8" height="23" rx="1"/>
+                <rect class="pet-screen" x="75.6" y="49.6" width="23.2" height="20.3" rx="0.8"/>
+                <g class="pet-code">
+                  <path pathLength="1" d="M78.4 53.6H87.8"/>
+                  <path pathLength="1" d="M81.1 57.7H94.6"/>
+                  <path pathLength="1" d="M81.1 61.7H90.6"/>
+                  <path pathLength="1" d="M78.4 65.8H85.1"/>
+                </g>
+                <path class="pet-tick" pathLength="1" d="M81 60L85.4 64.4L93.4 55.4"/>
+                <ellipse class="pet-puddle" cx="54" cy="86.9" rx="4.4" ry="1.1"/>
+                <path class="pet-drop" d="M54 68.2C55 70 55.7 71.2 55.7 72.4A1.7 1.7 0 0 1 52.3 72.4C52.3 71.2 53 70 54 68.2Z"/>
+                <g class="pet-head">
+                  <circle class="pet-face" cx="47.3" cy="42.1" r="15.1"/>
+                  <circle class="pet-eye" cx="48.4" cy="38.8" r="3.4"/>
+                  <circle class="pet-eye" cx="57.1" cy="38.8" r="3.2"/>
+                  <g class="pet-pupils">
+                    <circle cx="49.7" cy="39.7" r="1.3" clip-path="url(#petEyeL)"/>
+                    <circle cx="58.3" cy="39.7" r="1.3" clip-path="url(#petEyeR)"/>
+                  </g>
+                  <g class="pet-lids">
+                    <path clip-path="url(#petEyeL)" d="M44.4 34.8H52.4V37.8H44.4Z"/>
+                    <path clip-path="url(#petEyeR)" d="M53.2 34.8H61.2V37.8H53.2Z"/>
+                  </g>
+                  <circle class="pet-rim" cx="48.4" cy="38.8" r="3.4"/>
+                  <circle class="pet-rim" cx="57.1" cy="38.8" r="3.2"/>
+                  <ellipse class="pet-mouth" cx="53.8" cy="48.5" rx="4.3" ry="2.9"/>
+                  <path class="pet-drool" d="M51.3 49.8Q54 51.4 56.6 49.8L56.3 62.6Q56 65.7 54 65.7T51.7 62.6Z"/>
+                </g>
+                <g class="pet-arm-near">
+                  <path class="pet-ink" d="M51 78.6L66.8 83"/>
+                </g>
+                <path class="pet-ink" d="M42 64.5L51 78.6"/>
+              </g>
+              <path class="pet-heart" d="M84 34C80 30.6 78 28.4 78 26A3.2 3.2 0 0 1 84 24.4A3.2 3.2 0 0 1 90 26C90 28.4 88 30.6 84 34Z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="composer-inner">
+          <!-- Live Compile / Blueprint / Output Log Error Auto-Fix Bar -->
+          <div id="errorAlertBar" class="alert-strip is-err hidden">
+            <span class="s-dot"></span>
+            <span id="errorAlertText" class="alert-text">Errors detected</span>
+            <button id="btnErrorConsole" class="btn-subtle-xs hidden">Console</button>
+            <button id="btnAutoFixErrors" class="btn-err-fix">Auto-Fix</button>
+            <button id="btnDismissErrors" class="btn-ghost-xs" title="Dismiss & Clear">✕</button>
+          </div>
+
+          <!-- Live Coding Toast / Status Strip -->
+          <div id="liveCodingBanner" class="alert-strip is-info hidden">
+            <span class="spinner-ring"></span>
+            <span id="liveCodingBannerText" class="alert-text">Compiling C++ with Live Coding…</span>
+            <button id="btnBannerConsole" class="btn-subtle-xs">Console</button>
+            <button id="btnDismissLcBanner" class="btn-ghost-xs">✕</button>
+          </div>
+
+          <!-- Non-Blocking Local Direct3D Background Job Strip -->
+          <div id="direct3dJobStrip" class="d3d-job-strip hidden">
+            <div class="d3d-job-row">
+              <span class="spinner-ring"></span>
+              <span id="d3dJobText" class="alert-text">Direct3D-V3 1.1 running in background…</span>
+              <span id="d3dJobPct" class="mono-dim">0%</span>
+              <button id="btnCancelD3DJob" class="btn-ghost-xs" title="Stop this job in ComfyUI">Cancel</button>
+              <button id="btnDismissD3DStrip" class="btn-ghost-xs" title="Hide strip (job continues in background)">✕</button>
+            </div>
+            <div class="usage-bar-track"><div id="d3dJobFill" class="usage-bar-fill is-purple" style="width:0%"></div></div>
+          </div>
+
+          <!-- Live Agent Activity Strip -->
+          <div id="activityStrip" class="activity-strip hidden">
+            <span class="spinner-ring"></span>
+            <span id="activityText" class="activity-text">Thinking…</span>
+            <span id="activityTimer" class="activity-timer">00:00</span>
+          </div>
+
+          <!-- Queued Follow-Up Messages -->
+          <div id="queueBar" class="queue-bar hidden"></div>
+
+          <!-- Auto-Next (Always Pick Recommended) Live Countdown Strip -->
+          <div id="autoNextBar" class="autonext-bar hidden">
+            <span class="autonext-dot"></span>
+            <span id="autoNextText" class="autonext-text">Auto-Next: running recommended step…</span>
+            <button id="btnAutoNextNow" class="btn-accent-xs">Run Now</button>
+            <button id="btnAutoNextPause" class="btn-subtle-xs">Pause</button>
+          </div>
+
+          <!-- Inline Slash / @Mention Autocomplete Popup -->
+          <div id="mentionPopup" class="mention-popup hidden">
+            <div class="mention-head">
+              <span id="mentionTitle">Commands</span>
+              <span class="mention-hint">↑↓ Navigate · Enter Select · Esc Close</span>
+            </div>
+            <div id="mentionList" class="mention-list"></div>
+          </div>
+
+          <!-- Unified Floating Composer Card -->
+          <div class="composer-card" id="composerCard">
+            <!-- Attached Reference Images, Viewport Snaps & @Actor/@Asset Chips -->
+            <div id="attachmentTray" class="attachment-tray hidden">
+              <div id="composerPreviewStrip" class="preview-pills"></div>
+              <div id="chipBar" class="chip-pills"></div>
+            </div>
+
+            <textarea
+              id="promptInput"
+              rows="2"
+              placeholder="Ask SLOPYDEV to build, inspect, or debug…  (/ commands · @ actors & assets · Ctrl+V image)"></textarea>
+
+            <div class="composer-footer">
+              <div class="composer-left">
+                <!-- Specialist Role Selector -->
+                <div class="inline-select-wrap" title="Active Specialist Persona">
+                  <select id="roleSelect" class="inline-select" aria-label="Role"></select>
+                </div>
+                <span class="foot-sep"></span>
+                <!-- Model Selector -->
+                <div class="inline-select-wrap" title="Active Model">
+                  <select id="modelSelect" class="inline-select" aria-label="Model">
+                    <option value="gemini-4-neon">Gemini Neon</option>
+                  </select>
+                </div>
+                <!-- Thinking Effort Selector -->
+                <div class="inline-select-wrap hidden" id="effortWrap" title="Reasoning Thinking Effort">
+                  <select id="effortSelect" class="inline-select is-accent" aria-label="Thinking Effort">
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high" selected>High</option>
+                    <option value="xhigh">Extra</option>
+                  </select>
+                </div>
+                <!-- Approval Mode Selector -->
+                <div class="inline-select-wrap" title="Execution Approval Mode">
+                  <select id="modeSelect" class="inline-select" aria-label="Mode">
+                    <option value="auto">Auto</option>
+                    <option value="accept-edits">Accept Edits</option>
+                    <option value="default">Ask</option>
+                    <option value="plan">Plan</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="composer-right">
+                <input id="fileImageInput" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+                <button id="btnAttachImage" class="c-icon-btn" title="Attach Reference Image or Concept Art (or Ctrl+V paste / drag file)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                    <polyline points="21 15 16 10 5 21"></polyline>
+                  </svg>
+                </button>
+
+                <label class="c-toggle active" id="lblLivePreview" title="Auto-capture live Before/After viewport previews in chat">
+                  <input type="checkbox" id="chkLivePreview" checked />
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                  <span>Live</span>
+                </label>
+
+                <label class="c-toggle active" id="lblSnapshot" title="Attach live UE 5.9 scene snapshot metadata">
+                  <input type="checkbox" id="chkSnapshot" checked />
+                  <span>Scene</span>
+                </label>
+
+                <label class="c-toggle" id="lblViewport" title="Attach active UE viewport screenshot to next prompt">
+                  <input type="checkbox" id="chkViewport" />
+                  <span>View</span>
+                </label>
+
+                <label class="c-toggle" id="lblFourAngle" title="Attach 4-angle offscreen turnaround of selected actor">
+                  <input type="checkbox" id="chkFourAngle" />
+                  <span>4-Angle</span>
+                </label>
+
+                <label class="c-toggle" id="lblLogs" title="Attach recent Output Log warnings & errors">
+                  <input type="checkbox" id="chkLogs" />
+                  <span>Logs</span>
+                </label>
+
+                <label class="c-toggle c-toggle-auto js-always-d3d-label" title="Agents reuse a fitting project asset, build simple or exact-size shapes themselves, and use Direct3D for organic, detailed or picture-based models. They can never start a paid Tripo job. Stays on after restarts.">
+                  <input type="checkbox" class="js-always-d3d" />
+                  <span>Smart 3D</span>
+                </label>
+
+                <label class="c-toggle c-toggle-auto" id="lblAutoNext" title="Autopilot: automatically pick the most recommended choice or next step when each turn finishes so SLOPYDEV keeps building hands-free">
+                  <input type="checkbox" id="chkAutoNext" />
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                  </svg>
+                  <span>Auto-Next</span>
+                </label>
+
+                <button id="btnSnapNow" class="c-icon-btn" title="Capture live Unreal Viewport snapshot into chat">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                    <circle cx="12" cy="13" r="4"></circle>
+                  </svg>
+                </button>
+
+                <button id="btnQueue" class="btn-queue hidden" title="Queue follow-up message for after this turn">Queue</button>
+                <button id="btnStop" class="btn-stop hidden" title="Stop current turn">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"></rect></svg>
+                </button>
+                <button id="btnSend" class="btn-send" title="Send prompt (Enter)">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RESIZABLE INSPECTOR SIDE DRAWER -->
+    <div id="drawerResizer" class="drawer-resizer hidden" title="Drag to resize Inspector"></div>
+    <aside id="inspectorDrawer" class="drawer hidden">
+      <div class="drawer-tabs">
+        <button class="dtab active" data-tab="scene">Outliner</button>
+        <button class="dtab" data-tab="toolsets">Tools</button>
+        <button class="dtab" data-tab="logs">Logs</button>
+        <button class="dtab" data-tab="errors">Errors <span id="errTabBadge" class="err-tab-badge hidden">0</span></button>
+        <button class="dtab" data-tab="memory">Memory</button>
+        <button class="dtab" data-tab="history">History</button>
+      </div>
+      <div class="drawer-body">
+        <!-- INTERACTIVE SCENE OUTLINER TAB -->
+        <div id="tab-scene" class="dpanel active">
+          <div class="dpanel-head">
+            <span id="outlinerSummary">Scene Outliner</span>
+            <div class="head-actions">
+              <button id="btnToggleSceneMode" class="btn-subtle-xs" title="Toggle Interactive Tree vs Raw JSON">JSON</button>
+              <button id="btnRefreshScene" class="btn-subtle-xs">Refresh</button>
+            </div>
+          </div>
+          <input id="outlinerSearch" class="studio-input" placeholder="Filter actors, classes, folders…" />
+          <div id="outlinerTree" class="outliner-tree"></div>
+          <pre id="sceneDump" class="code-box hidden">Loading…</pre>
+        </div>
+
+        <!-- TOOLSETS TAB -->
+        <div id="tab-toolsets" class="dpanel">
+          <div class="dpanel-head">
+            <span id="toolsetsTitle">Registered Toolsets</span>
+            <button id="btnRefreshToolsets" class="btn-subtle-xs">Refresh</button>
+          </div>
+          <input id="toolsetSearch" class="studio-input" placeholder="Filter toolsets…" />
+          <div id="toolsetsList" class="list-stack"></div>
+        </div>
+
+        <!-- LOGS & DIAGNOSTICS TAB -->
+        <div id="tab-logs" class="dpanel">
+          <div class="dpanel-head">
+            <span>Diagnostics &amp; Logs</span>
+            <div class="head-actions">
+              <button id="btnClearLogs" class="btn-subtle-xs">Clear</button>
+              <button id="btnRefreshLogs" class="btn-subtle-xs">Refresh</button>
+            </div>
+          </div>
+          <div id="diagSummary" class="diag-box"></div>
+          <div id="logsList" class="list-stack"></div>
+        </div>
+
+        <!-- AGENT ERROR LEDGER & RESOLUTION DIGEST TAB -->
+        <div id="tab-errors" class="dpanel">
+          <div class="dpanel-head">
+            <span>Agent Error Log</span>
+            <div class="head-actions">
+              <button id="btnHarvestErrors" class="btn-subtle-xs" title="Mine all UE project sessions, UE logs &amp; CLI transcripts">Harvest</button>
+              <button id="btnCopyErrorDigest" class="btn-accent-xs" title="Compile &amp; copy full Markdown error report">Copy Digest</button>
+              <button id="btnRefreshErrors" class="btn-subtle-xs">Refresh</button>
+            </div>
+          </div>
+          <div id="errLedgerStats" class="err-stats-bar"></div>
+          <div class="err-filter-row">
+            <button class="err-filter-btn active" data-err-filter="actionable">Open</button>
+            <button class="err-filter-btn" data-err-filter="healed">Self-Healed</button>
+            <button class="err-filter-btn" data-err-filter="solved">Solved</button>
+            <button class="err-filter-btn" data-err-filter="all">All</button>
+          </div>
+          <div id="errDigestStatus" class="mono-dim err-digest-status"></div>
+          <div id="errorLedgerList" class="list-stack"></div>
+        </div>
+
+        <!-- MEMORY TAB -->
+        <div id="tab-memory" class="dpanel">
+          <div class="dpanel-head">
+            <span>Project Memory</span>
+            <button id="btnRefreshMemory" class="btn-subtle-xs">Refresh</button>
+          </div>
+          <div class="mem-form">
+            <input id="memKey" class="studio-input" placeholder="Key (e.g. art_direction)" />
+            <input id="memVal" class="studio-input" placeholder="Rule or convention to remember" />
+            <div class="mem-row">
+              <select id="memScope" class="studio-select">
+                <option value="project">Project (.infheart/memory.json)</option>
+                <option value="user">User Global</option>
+              </select>
+              <button id="btnSaveMem" class="btn-accent-xs">Save</button>
+            </div>
+          </div>
+          <div id="memoryList" class="list-stack"></div>
+        </div>
+
+        <!-- SESSION HISTORY TAB -->
+        <div id="tab-history" class="dpanel">
+          <div class="dpanel-head">
+            <span>Saved Threads</span>
+            <button id="btnRefreshHistory" class="btn-subtle-xs">Refresh</button>
+          </div>
+          <div id="historyList" class="list-stack"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- COMMAND PALETTE MODAL (Ctrl+K) -->
+<div id="cmdPalette" class="modal-overlay hidden">
+  <div class="modal-backdrop" id="cmdPaletteBackdrop"></div>
+  <div class="palette-box">
+    <div class="palette-search-row">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <input id="paletteInput" type="text" placeholder="Search wizards, Tripo 3D, UE audits, specialist roles, Live Coding, themes…" autocomplete="off" />
+      <kbd class="kbd-hint">ESC</kbd>
+    </div>
+    <div id="paletteList" class="palette-list"></div>
+  </div>
+</div>
+
+<!-- UNIFIED 3D ASSET STUDIO MODAL (TRIPO CLOUD + LOCAL COMFYUI DIRECT3D-V3 1.1) -->
+<div id="tripoModal" class="modal-overlay hidden">
+  <div class="modal-backdrop" id="tripoModalBackdrop"></div>
+  <div class="tripo-modal-box">
+    <div class="tripo-modal-head">
+      <div class="tripo-modal-title">
+        <span class="prov-badge p-tripo" id="studio3DBadge">3D</span>
+        <div>
+          <strong id="studio3DTitle">3D Asset Studio · Direct UE 5.9 Pipeline</strong>
+          <span id="studio3DSub">Generate → Import PBR → Geometry Script Decimate/Cleanup → Auto-LODs &amp; Collision</span>
+        </div>
+      </div>
+      <button id="btnCloseTripoModal" class="btn-subtle-xs">Close</button>
+    </div>
+
+    <!-- 3D Provider Switcher -->
+    <div class="studio-3d-switcher">
+      <button class="studio-3d-prov-btn active" data-3d-prov="tripo_cloud">
+        <span class="prov-dot-sm is-blue"></span>
+        <span>Tripo 3D Cloud</span>
+      </button>
+      <button class="studio-3d-prov-btn" data-3d-prov="local_comfyui_direct3d">
+        <span class="prov-dot-sm is-green"></span>
+        <span>Local Direct3D-V3 1.1 (ComfyUI · Free)</span>
+      </button>
+    </div>
+
+    <!-- PROVIDER 1: TRIPO 3D CLOUD -->
+    <div id="studioProviderTripo">
+    <div id="tripoModalAuthBar" class="tripo-modal-auth">
+      <div class="tripo-modal-auth-left">
+        <span id="tripoModalDot" class="s-dot"></span>
+        <span id="tripoModalAuthText">Verifying Tripo credentials…</span>
+      </div>
+      <div class="tripo-modal-auth-right">
+        <span id="tripoModalCredits" class="tripo-credit-pill">0 credits</span>
+        <button id="btnTripoModalRefresh" class="btn-subtle-xs">Refresh</button>
+        <button id="btnTripoModalLogin" class="btn-subtle-xs">OAuth Login</button>
+      </div>
+    </div>
+
+    <div class="tripo-mode-tabs">
+      <button class="tripo-tab active" data-tripo-mode="text">Text → 3D</button>
+      <button class="tripo-tab" data-tripo-mode="image">Image → 3D</button>
+      <button class="tripo-tab" data-tripo-mode="task">Import Existing Task ID</button>
+    </div>
+
+    <div class="tripo-modal-body">
+      <div id="tripoPaneText" class="tripo-pane">
+        <label class="tripo-field">
+          <span>3D Asset Prompt</span>
+          <textarea id="tripoPromptInput" rows="3" class="studio-input" placeholder="e.g. Modern walnut velvet lounge armchair with brushed brass legs, clean architectural silhouette, game-ready PBR"></textarea>
+        </label>
+        <label class="tripo-field">
+          <span>Negative Prompt <em class="muted-tag">(optional)</em></span>
+          <input id="tripoNegPromptInput" class="studio-input" placeholder="e.g. low quality, distorted, floating parts, blurry texture" />
+        </label>
+      </div>
+
+      <div id="tripoPaneImage" class="tripo-pane hidden">
+        <input id="tripoImageFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+        <div id="tripoImageDrop" class="tripo-img-drop">
+          <img id="tripoImagePreview" class="hidden" alt="Source image preview" />
+          <div id="tripoImageDropText">
+            <strong>Click to choose PNG / JPG / WebP</strong>
+            <span>Or enter a local file path below</span>
+          </div>
+        </div>
+        <label class="tripo-field">
+          <span>Local Image Path <em class="muted-tag">(optional if file chosen above)</em></span>
+          <input id="tripoImagePathInput" class="studio-input" placeholder="C:\path\to\concept.png" />
+        </label>
+      </div>
+
+      <div id="tripoPaneTask" class="tripo-pane hidden">
+        <label class="tripo-field">
+          <span>Existing Tripo Task ID <em class="muted-tag">(0 extra credits)</em></span>
+          <input id="tripoTaskIdInput" class="studio-input" placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000" />
+        </label>
+      </div>
+
+      <div class="tripo-grid-2">
+        <label class="tripo-field">
+          <span>Unreal Asset Name</span>
+          <input id="tripoAssetNameInput" class="studio-input" placeholder="Auto-generated if blank (e.g. WalnutChair)" />
+        </label>
+        <label class="tripo-field">
+          <span>Content Browser Folder</span>
+          <input id="tripoDestFolderInput" class="studio-input" value="/Game/GeneratedAssets/Tripo" />
+        </label>
+      </div>
+
+      <div class="tripo-grid-3" id="tripoGenSettingsRow">
+        <label class="tripo-field">
+          <span>Tripo Model</span>
+          <select id="tripoModelSelect" class="studio-select">
+            <option value="P2-20260801" selected>P2.0 (Default)</option>
+            <option value="v3.5-20261108">H3.5 (Latest High-Detail)</option>
+            <option value="v3.1-20260211">H3.1</option>
+            <option value="v3.0-20250812">H3.0</option>
+            <option value="P1-20260311">P1.0 (Fast)</option>
+          </select>
+        </label>
+        <label class="tripo-field">
+          <span>Style Preset</span>
+          <select id="tripoStyleSelect" class="studio-select">
+            <option value="">None (Realistic / Prompt)</option>
+            <option value="object:clay">Clay</option>
+            <option value="object:steampunk">Steampunk</option>
+            <option value="person:person2cartoon">Cartoon Character</option>
+            <option value="gold">Gold</option>
+            <option value="ancient_bronze">Ancient Bronze</option>
+          </select>
+        </label>
+        <label class="tripo-field">
+          <span>Import Format</span>
+          <select id="tripoFormatSelect" class="studio-select">
+            <option value="glb" selected>GLB (UE 5.9 Interchange PBR)</option>
+            <option value="fbx">FBX (Converted + Textures)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="tripo-grid-3">
+        <label class="tripo-field">
+          <span>Texture Quality</span>
+          <select id="tripoTexQualSelect" class="studio-select">
+            <option value="standard" selected>Standard</option>
+            <option value="detailed">Detailed (HD)</option>
+          </select>
+        </label>
+        <label class="tripo-field">
+          <span>Target Polycount <em class="muted-tag">(0=auto)</em></span>
+          <input id="tripoPolycountInput" type="number" min="0" step="1000" value="0" class="studio-input" />
+        </label>
+        <label class="tripo-field">
+          <span>LOD Ratios</span>
+          <input id="tripoLodPercentsInput" class="studio-input" value="1.0,0.5,0.25,0.1" title="Comma-separated triangle ratios per LOD" />
+        </label>
+      </div>
+
+      <div class="tripo-checks">
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkPbr" checked /><span>PBR Materials</span></label>
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkAutoWire" checked /><span>Auto-Wire PBR Instance</span></label>
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkCleanup" checked /><span>Geometry Script Cleanup</span></label>
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkCollision" checked /><span>Convex Collision</span></label>
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkQuad" /><span>Quad Mesh (Tripo)</span></label>
+        <label class="tripo-chk"><input type="checkbox" id="tripoChkRemesh" /><span>Uniform Remesh (UE)</span></label>
+      </div>
+
+      <div id="tripoProgressBox" class="tripo-progress-box hidden">
+        <div class="tripo-progress-head">
+          <span id="tripoProgressStage">Queued…</span>
+          <span id="tripoProgressPct" class="mono-dim">0%</span>
+        </div>
+        <div class="usage-bar-track"><div id="tripoProgressFill" class="usage-bar-fill" style="width:0%"></div></div>
+      </div>
+      <div id="tripoErrorBox" class="tripo-error-box hidden"></div>
+    </div>
+
+    <div class="tripo-modal-foot">
+      <span class="mono-dim" id="tripoFootHint">Auto-runs Geometry Script repair + StaticMesh LODs before returning asset path.</span>
+      <button id="btnTripoGenerate" class="btn-accent-sm">Generate &amp; Import to UE 5.9</button>
+    </div>
+    </div><!-- /#studioProviderTripo -->
+
+    <!-- PROVIDER 2: LOCAL DIRECT3D-V3 1.1 (COMFYUI · FREE) -->
+    <div id="studioProviderDirect3D" class="hidden">
+      <div id="d3dModalAuthBar" class="tripo-modal-auth">
+        <div class="tripo-modal-auth-left">
+          <span id="d3dModalDot" class="s-dot"></span>
+          <span id="d3dModalHealthText">Checking local ComfyUI Direct3D-V3 1.1…</span>
+        </div>
+        <div class="tripo-modal-auth-right">
+          <span id="d3dModalGpuPill" class="tripo-credit-pill">Local GPU</span>
+          <button id="btnD3DModalRefresh" class="btn-subtle-xs">Health Check</button>
+        </div>
+      </div>
+      <div class="d3d-always-row">
+            <label class="d3d-always" title="Agents reuse a fitting project asset, build simple or exact-size shapes themselves, and use Direct3D for organic, detailed or picture-based models. They can never start a paid Tripo job. Stays on after restarts.">
+              <input type="checkbox" class="js-always-d3d" />
+              <span class="d3d-always-track"></span>
+              <span><strong>Smart free 3D</strong><em>Agents build simple shapes themselves, use this studio for detailed ones, and never use Tripo credits</em></span>
+            </label>
+            <label class="d3d-always" title="Direct3D jobs, also those started by agents, run on a rented Google Colab machine with an RTX PRO 6000 Blackwell (G4). Uses your Colab compute units. The machine is switched off after each job.">
+              <input type="checkbox" class="js-colab-pipe" />
+              <span class="d3d-always-track"></span>
+              <span><strong>Run on Google Colab (Blackwell)</strong><em>Part of the pipeline for every job. Uses your Colab units, with this PC as the fallback</em></span>
+            </label>
+            <div class="d3d-colab-line">
+              <span id="d3dColabText">Colab is not checked yet.</span>
+              <button id="btnColabLogin" class="btn-subtle-xs" title="Opens a terminal where you sign in to Google yourself">Sign in to Colab</button>
+            </div>
+      </div>
+
+      <div class="tripo-mode-tabs">
+        <button class="tripo-tab d3d-tab active" data-d3d-mode="auto_text">Auto Text → 3D (Google Ultra)</button>
+        <button class="tripo-tab d3d-tab" data-d3d-mode="single_view">Single-View Image</button>
+        <button class="tripo-tab d3d-tab" data-d3d-mode="multi_view">4-View Sheet (Pixal3D)</button>
+        <button class="tripo-tab d3d-tab" data-d3d-mode="fetch_job">Pick Up a Job</button>
+      </div>
+
+      <div class="tripo-modal-body">
+        <div id="d3dGuidanceBox" class="d3d-guidance-box hidden"></div>
+
+        <!-- Mode A: Hands-Free Google Ultra (Nano Banana) -> Local Direct3D Autopilot -->
+        <div id="d3dPaneAuto" class="tripo-pane">
+          <label class="tripo-field">
+            <span>Describe the 3D Asset <em class="muted-tag">(Google Ultra generates clean reference → auto-runs Local Direct3D → UE 5.9)</em></span>
+            <textarea id="d3dAutoPromptInput" rows="3" class="studio-input" placeholder="e.g. Stylized weathered brass sci-fi lantern with glass core and riveted handle, OR armored samurai mech boss"></textarea>
+          </label>
+          <div class="tripo-grid-2">
+            <label class="tripo-field">
+              <span>Auto-Reference Pipeline</span>
+              <select id="d3dAutoKindSelect" class="studio-select">
+                <option value="single_veshape" selected>Prop / Mech / Creature (one front picture + grey clay)</option>
+                <option value="multiview_pixal3d">Character / Human / Face (4-view sheet)</option>
+              </select>
+            </label>
+            <label class="tripo-field">
+              <span>Autopilot Behavior</span>
+              <select id="d3dAutoFlowSelect" class="studio-select">
+                <option value="hands_free" selected>Hands-Free (Auto-run Direct3D immediately)</option>
+                <option value="approve_first">Pause to Approve Reference Image First</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Mode B: Direct Single-View Image -->
+        <div id="d3dPaneSingle" class="tripo-pane hidden">
+          <div class="tripo-grid-2">
+            <div>
+              <input id="d3dColorFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <div id="d3dColorDrop" class="tripo-img-drop d3d-drop-sm">
+                <img id="d3dColorPreview" class="hidden" alt="Color reference" />
+                <div id="d3dColorDropText"><strong>Color Reference PNG/JPG</strong><span>Click to pick source image</span></div>
+              </div>
+            </div>
+            <div>
+              <input id="d3dClayFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <div id="d3dClayDrop" class="tripo-img-drop d3d-drop-sm">
+                <img id="d3dClayPreview" class="hidden" alt="Grey clay refiner" />
+                <div id="d3dClayDropText"><strong>Grey Clay Refiner (Optional)</strong><span>Auto-grayscale if omitted</span></div>
+              </div>
+            </div>
+          </div>
+          <label class="tripo-field">
+            <span>Or Local Image Path</span>
+            <input id="d3dColorPathInput" class="studio-input" placeholder="C:\path\to\studio_concept.png" />
+          </label>
+        </div>
+
+        <!-- Mode C: 4-View Sheet / 4 Panels -->
+        <div id="d3dPaneMulti" class="tripo-pane hidden">
+          <input id="d3dSheetFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+          <div id="d3dSheetDrop" class="tripo-img-drop d3d-drop-sm">
+            <img id="d3dSheetPreview" class="hidden" alt="4-View turnaround sheet" />
+            <div id="d3dSheetDropText"><strong>Click for 4-View Sheet (Front | Left | Back | Right)</strong><span>Or pick 4 individual views below (auto-stitched in exact order)</span></div>
+          </div>
+          <div class="d3d-4panel-grid">
+            <label class="d3d-panel-pick"><input id="d3dFrontFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" /><span id="d3dFrontLbl">+ Front</span></label>
+            <label class="d3d-panel-pick"><input id="d3dLeftFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" /><span id="d3dLeftLbl">+ Left</span></label>
+            <label class="d3d-panel-pick"><input id="d3dRightFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" /><span id="d3dRightLbl">+ Right</span></label>
+            <label class="d3d-panel-pick"><input id="d3dBackFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" /><span id="d3dBackLbl">+ Back</span></label>
+          </div>
+          <label class="tripo-field">
+            <span>Or Local 4-View Sheet Path</span>
+            <input id="d3dSheetPathInput" class="studio-input" placeholder="C:\path\to\character_4view_sheet.png" />
+          </label>
+        </div>
+
+        <!-- Mode D: Resume / Import Existing ComfyUI Prompt ID -->
+        <div id="d3dPaneFetch" class="tripo-pane hidden">
+          <label class="tripo-field">
+            <span>ComfyUI Prompt ID <em class="muted-tag">(leave blank for the newest job, for example after restarting Unreal)</em></span>
+            <input id="d3dPromptIdInput" class="studio-input" placeholder="Newest job" />
+          </label>
+        </div>
+
+        <div class="tripo-grid-2">
+          <label class="tripo-field">
+            <span>Unreal Asset Name</span>
+            <input id="d3dAssetNameInput" class="studio-input" placeholder="Auto-generated if blank (e.g. BrassLantern)" />
+          </label>
+          <label class="tripo-field">
+            <span>Content Browser Folder</span>
+            <input id="d3dDestFolderInput" class="studio-input" value="/Game/GeneratedAssets/Direct3D" />
+          </label>
+        </div>
+
+        <div class="tripo-grid-2" id="d3dGenSettingsRow">
+          <label class="tripo-field">
+            <span>Run On</span>
+            <select id="d3dRunOnSelect" class="studio-select" title="Only for this job. The checkbox above decides for all others.">
+              <option value="" selected>Follow the checkbox</option>
+              <option value="local">This PC</option>
+              <option value="colab">Google Colab (Blackwell, uses units)</option>
+            </select>
+          </label>
+          <label class="tripo-field">
+            <span>Base Mesh Generator</span>
+            <select id="d3dBaseGenSelect" class="studio-select">
+              <option value="" selected>Automatic</option>
+              <option value="trellis2">TRELLIS.2</option>
+              <option value="ve_shape">VecShape</option>
+              <option value="pixal3d">Pixal3D</option>
+            </select>
+          </label>
+          <label class="tripo-field">
+            <span>VRAM Profile</span>
+            <select id="d3dVramSelect" class="studio-select">
+              <option value="full_quality_bf16" selected>Full quality, 1536 detail (16–24 GB)</option>
+              <option value="low_8gb">Faster, 1024 detail (6–8 GB)</option>
+            </select>
+          </label>
+          <label class="tripo-field">
+            <span>Triangles</span>
+            <input id="d3dPolycountInput" type="number" min="0" step="5000" value="25000" class="studio-input" title="Triangles of the finished mesh. 0 = as many as Unreal imports safely (150,000)" />
+          </label>
+        </div>
+
+        <div class="tripo-checks">
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkWatertight" checked /><span>Close Holes</span></label>
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkTexture" checked /><span>Bake Textures</span></label>
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkAutoGray" checked /><span>Auto-Grayscale Refiner</span></label>
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkCleanup" checked /><span>UE Cleanup (untextured only)</span></label>
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkCollision" checked /><span>Convex Collision</span></label>
+          <label class="tripo-chk"><input type="checkbox" id="d3dChkAutoPbr" checked /><span>Auto-Wire PBR</span></label>
+        </div>
+
+        <div id="d3dErrorBox" class="tripo-error-box hidden"></div>
+      </div>
+
+      <div class="tripo-modal-foot">
+        <span class="mono-dim" id="d3dFootHint">Runs in the background, about 30 minutes at full quality.</span>
+        <button id="btnD3DGenerate" class="btn-accent-sm">Run Auto-3D Pipeline</button>
+      </div>
+    </div><!-- /#studioProviderDirect3D -->
+  </div>
+</div>
+
+<!-- IMAGE DRAG-AND-DROP OVERLAY -->
+<div id="dropOverlay" class="drop-overlay hidden">
+  <div class="drop-box">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+      <circle cx="8.5" cy="8.5" r="1.5"></circle>
+      <polyline points="21 15 16 10 5 21"></polyline>
+    </svg>
+    <strong>Drop reference image to attach</strong>
+    <span>PNG, JPG, or WebP · Sent directly to SLOPYDEV alongside your Unreal scene</span>
+  </div>
+</div>
+
+<!-- FULL-SCREEN IMAGE LIGHTBOX -->
+<div id="lightbox" class="lightbox hidden">
+  <div class="lightbox-backdrop"></div>
+  <div class="lightbox-frame">
+    <div class="lightbox-bar">
+      <span id="lightboxCaption">Captured Frame</span>
+      <button id="btnCloseLightbox" class="btn-subtle-xs">Close</button>
+    </div>
+    <img id="lightboxImg" alt="Captured UE Viewport" />
+  </div>
+</div>
+
+<!--__INFHEART_SCRIPT__-->
+</body>
+</html>

@@ -1,0 +1,8 @@
+description = "Run Vera's evidence-only Blocker/Warning/Info spatial physics, MapCheck, Blueprint, and visual audit."
+prompt = """
+Activate the `scene-health-and-perf-audit` and `spatial-verification-and-physics` skills and run Vera's full evidence-only Unreal Engine 5.9 audit (scope: {{args}}):
+1. Call `InfHeartSpatialToolset.GetSceneSnapshot`, `InfHeartDiagnosticsToolset.GetEditorDiagnostics`, `GetRecentLogs(MinVerbosity="Warning")`, and `RunMapCheck`.
+2. Identify key placed actors and run `InfHeartSpatialToolset.VerifySceneContract` checking `ground_contact`, `no_overlap`, and `no_recent_log_errors`.
+3. Capture clean offscreen visual evidence via `InfHeartCaptureToolset.CaptureActiveViewportClean` (or `CaptureActorMultiAngle` on a hero actor).
+4. Report every issue ranked as **Blocker / Warning / Info** with exact tool evidence and concrete single-undo fix steps. Do not modify anything unless asked.
+"""

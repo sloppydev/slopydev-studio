@@ -1,0 +1,411 @@
+/* ============================================================================
+ * SLOPYDEV look and feel: depth, motion and touch response.
+ * Loaded after styles.css, which owns layout. Every color comes from the theme.
+ *
+ * Unreal draws this page into a texture and shares the graphics card with the
+ * game, so nothing here animates while the page is idle.
+ * ============================================================================ */
+
+:root {
+  --text-dim: var(--text-2);
+  --text-muted: var(--muted);
+
+  /* Springs back past its target once, then settles. */
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 140ms;
+  --press: 60ms;
+
+  --lit-edge: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --lit-edge-strong: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --raise-1: 0 1px 2px rgba(0, 0, 0, 0.35), var(--lit-edge);
+  --raise-2: 0 6px 18px -6px rgba(0, 0, 0, 0.55), var(--lit-edge);
+  --raise-3: 0 24px 60px -12px rgba(0, 0, 0, 0.7), 0 4px 14px rgba(0, 0, 0, 0.35), var(--lit-edge);
+  --sunken: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+
+  --accent-deep: color-mix(in oklab, var(--accent) 76%, black);
+  --accent-fill: linear-gradient(180deg, color-mix(in oklab, var(--accent) 94%, black), var(--accent-deep));
+  --accent-fill-hi: linear-gradient(180deg, var(--accent), color-mix(in oklab, var(--accent) 86%, black));
+  --accent-glow: color-mix(in srgb, var(--accent) 42%, transparent);
+  --ok-glow: color-mix(in srgb, var(--green) 38%, transparent);
+  --card-fill: linear-gradient(180deg, color-mix(in oklab, var(--surface) 88%, white 2.5%), var(--bg-elev));
+}
+
+::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+:where(button, select, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-hi); outline-offset: 2px;
+}
+#promptInput:focus-visible, .palette-search-row input:focus-visible { outline: none; }
+
+/* ---------------------------------------------------------------------------
+ * Buttons: rise under the pointer, sink when pressed, spring back on release
+ * ------------------------------------------------------------------------- */
+.status-pill, .tool-btn, .icon-btn, .usage-pill, .c-toggle, .c-icon-btn, .btn-send, .btn-stop, .btn-queue,
+.btn-subtle-xs, .btn-ghost-xs, .btn-accent-xs, .btn-accent-sm, .btn-primary, .btn-secondary, .btn-danger, .btn-xs,
+.ns-go-btn, .ns-auto-chip, .btn-undo-turn, .btn-err-fix, .err-filter-btn, .row-act-btn, .jump-latest,
+.tripo-prof-pill, .studio-3d-prov-btn, .d3d-panel-pick, .code-copy-btn, .ue-link, button.inline-status {
+  transition:
+    transform 380ms var(--spring), background-color var(--fast) ease, border-color var(--fast) ease,
+    color var(--fast) ease, box-shadow 200ms var(--glide), filter var(--fast) ease;
+}
+.status-pill:active, .tool-btn:active, .icon-btn:active, .usage-pill:active, .c-toggle:active, .c-icon-btn:active,
+.btn-stop:active, .btn-queue:active, .btn-subtle-xs:active, .btn-ghost-xs:active, .btn-accent-xs:active,
+.btn-accent-sm:active, .btn-primary:active, .btn-secondary:active, .btn-danger:active, .btn-xs:active,
+.ns-go-btn:active, .ns-auto-chip:active, .btn-undo-turn:active, .btn-err-fix:active, .err-filter-btn:active,
+.row-act-btn:active, .jump-latest:active, .tripo-prof-pill:active, .studio-3d-prov-btn:active,
+.d3d-panel-pick:active, .code-copy-btn:active, .ue-link:active, button.inline-status:active {
+  transform: scale(0.94); transition-duration: var(--press);
+}
+button:disabled { transform: none !important; box-shadow: none !important; }
+
+.status-pill, .tool-btn, .icon-btn, .usage-pill, .session-wrap, .btn-subtle-xs, .btn-xs, .btn-secondary, .btn-queue {
+  box-shadow: var(--raise-1);
+}
+.status-pill, .tool-btn, .icon-btn, .usage-pill, .session-wrap { border-radius: 8px; }
+.tool-btn svg, .icon-btn svg, .c-icon-btn svg { transition: transform 420ms var(--spring), color var(--fast) ease; }
+.tool-btn:hover svg, .c-icon-btn:hover svg { transform: scale(1.14); }
+#btnNewChat:hover svg { transform: rotate(90deg); }
+#btnTripoTopbar:hover svg { transform: rotate(-10deg) scale(1.16); }
+
+.btn-accent-xs, .btn-accent-sm, .btn-primary, .ns-go-btn, .btn-send {
+  position: relative; overflow: hidden;
+  background: var(--accent-fill); border: 1px solid var(--accent-deep);
+  box-shadow: var(--lit-edge-strong), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.btn-accent-xs:hover, .btn-accent-sm:hover, .btn-primary:hover, .ns-go-btn:hover, .btn-send:hover {
+  background: var(--accent-fill-hi); filter: none;
+  box-shadow: var(--lit-edge-strong), 0 4px 16px -2px var(--accent-glow);
+}
+/* The ripple itself is played by feel.js, from the point that was pressed. */
+.btn-accent-xs::after, .btn-accent-sm::after, .btn-primary::after, .ns-go-btn::after, .btn-send::after {
+  content: ''; position: absolute; left: var(--press-x, 50%); top: var(--press-y, 50%);
+  width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55); opacity: 0; pointer-events: none;
+}
+.btn-danger:hover { background: color-mix(in srgb, var(--red) 28%, transparent); }
+
+.btn-send { width: 32px; height: 32px; border-radius: 10px; }
+.btn-stop, .btn-queue { height: 32px; border-radius: 10px; }
+.btn-stop { width: 32px; }
+.btn-send svg { transition: transform 380ms var(--spring); }
+.btn-send:hover svg { transform: translateY(-1.5px); }
+.btn-send:active { transform: scale(0.9); transition-duration: var(--press); }
+
+/* ---------------------------------------------------------------------------
+ * Switches
+ * ------------------------------------------------------------------------- */
+.c-toggle { border-radius: 8px; height: 27px; padding: 0 9px; }
+.c-icon-btn { border-radius: 8px; height: 27px; width: 28px; }
+.c-toggle.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--accent) 13%, transparent));
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  box-shadow: var(--lit-edge), 0 0 12px -3px var(--accent-glow);
+}
+.c-toggle-auto.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--green) 24%, transparent), color-mix(in srgb, var(--green) 13%, transparent));
+  border-color: color-mix(in srgb, var(--green) 50%, transparent); color: var(--green-fg);
+  box-shadow: var(--lit-edge), 0 0 12px -3px var(--ok-glow);
+}
+
+.d3d-always-track {
+  width: 34px; height: 20px; border-radius: 99px; box-shadow: var(--sunken);
+  transition: background-color 200ms ease, border-color 200ms ease, box-shadow 260ms ease;
+}
+.d3d-always-track::after {
+  width: 14px; height: 14px; background: linear-gradient(180deg, #ffffff, #cfcfcf); opacity: 0.62;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform 460ms var(--spring), width 160ms var(--glide), opacity 160ms ease;
+}
+.d3d-always:active .d3d-always-track::after { width: 18px; }
+.d3d-always input:checked + .d3d-always-track {
+  background: color-mix(in oklab, var(--green) 78%, black); border-color: var(--green);
+  box-shadow: 0 0 14px -2px var(--ok-glow), inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.d3d-always input:checked + .d3d-always-track::after { transform: translateX(14px); background: #ffffff; opacity: 1; }
+.d3d-always:active input:checked + .d3d-always-track::after { transform: translateX(10px); }
+
+/* ---------------------------------------------------------------------------
+ * Top bar and home screen
+ * ------------------------------------------------------------------------- */
+.topbar {
+  position: relative; z-index: 20;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--bg-elev) 94%, white), var(--bg-elev));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), 0 6px 18px -12px rgba(0, 0, 0, 0.8);
+}
+.brand-mark {
+  border-radius: 7px; color: #fff; background: var(--accent-fill); border-color: var(--accent-deep);
+  box-shadow: var(--lit-edge-strong), 0 2px 10px -2px var(--accent-glow);
+}
+.brand-mark svg { transition: transform 700ms var(--spring); }
+.brand:hover .brand-mark svg { transform: rotate(60deg); }
+.is-ok .s-dot { box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 20%, transparent), 0 0 8px var(--ok-glow); }
+
+.chat-column {
+  background:
+    radial-gradient(900px 460px at 50% -8%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    var(--bg);
+}
+.hero-badge { background: var(--card-fill); box-shadow: var(--raise-1); padding: 5px 12px; }
+.hero-empty h1 {
+  font-size: 30px; letter-spacing: -0.03em; line-height: 1.15; padding-bottom: 2px;
+  background: linear-gradient(180deg, var(--text) 35%, color-mix(in oklab, var(--text) 62%, var(--accent-fg)));
+  background-clip: text; -webkit-background-clip: text; color: transparent;
+}
+.hero-sub { color: var(--text-2); }
+.starter-grid { gap: 11px; }
+.starter-card, .ns-item, .choice-opt {
+  position: relative; overflow: hidden; background: var(--card-fill); box-shadow: var(--raise-1);
+  transition: transform 420ms var(--spring), border-color 180ms ease, box-shadow 260ms var(--glide), background-color var(--fast) ease;
+}
+.starter-card { padding: 14px 15px; border-radius: 13px; }
+/* A soft light that follows the pointer (feel.js writes --mx and --my). */
+.starter-card::before, .ns-item::before, .choice-opt::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 260ms ease;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 20%, transparent), transparent 72%);
+}
+.starter-card:hover::before, .ns-item:hover::before, .choice-opt:hover:not(:disabled)::before { opacity: 1; }
+.starter-card > *, .ns-item > *, .choice-opt > * { position: relative; }
+.starter-card:hover {
+  background: var(--card-fill); transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border-hi)); box-shadow: var(--raise-2);
+}
+.starter-card:active { transform: translateY(0) scale(0.98); transition-duration: var(--press); }
+.starter-ico {
+  width: 34px; height: 34px; border-radius: 10px; box-shadow: var(--raise-1);
+  background: linear-gradient(180deg, var(--surface-3), var(--surface-2));
+  transition: transform 480ms var(--spring), color 180ms ease, background-color 180ms ease;
+}
+.starter-card:hover .starter-ico { transform: scale(1.1) rotate(-5deg); color: #fff; background: var(--accent-fill); }
+.starter-card strong { font-size: 13px; }
+.starter-card span { color: var(--text-2); }
+
+/* ---------------------------------------------------------------------------
+ * Chat box
+ * ------------------------------------------------------------------------- */
+.composer-dock { background: linear-gradient(180deg, transparent, var(--bg) 26%); }
+.composer-card {
+  border-radius: 16px; background: var(--card-fill); box-shadow: var(--raise-2);
+  transition: border-color 200ms ease, box-shadow 320ms var(--glide);
+}
+.composer-card:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 80%, var(--border-hi));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent), 0 10px 34px -10px var(--accent-glow), var(--lit-edge);
+}
+#promptInput { padding: 14px 16px 9px; font-size: 14px; }
+.composer-footer { padding: 7px 10px 9px; border-top-color: transparent; }
+.inline-select { border-radius: 8px; }
+.studio-input, .studio-select {
+  border-radius: 8px; padding: 7px 10px; box-shadow: var(--sunken);
+  transition: border-color var(--fast) ease, box-shadow 200ms var(--glide);
+}
+.studio-input:hover, .studio-select:hover { border-color: var(--border-hi); }
+.studio-input:focus, .studio-select:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); outline: none; }
+
+/* ---------------------------------------------------------------------------
+ * Conversation
+ * ------------------------------------------------------------------------- */
+.msg-user-bubble {
+  border-radius: 16px 16px 5px 16px; padding: 11px 16px; box-shadow: var(--raise-1);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 24%, var(--surface)), color-mix(in oklab, var(--accent) 16%, var(--surface)));
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-hi));
+}
+.msg-system, .msg-error, .thought-box, .tool-group, .manifest-bar, .alert-strip, .activity-strip, .queue-item,
+.autonext-bar, .d3d-job-strip { border-radius: 11px; }
+.next-steps-card, .choice-card, .perm-card, .tripo-result-card, .visual-preview-card { border-radius: 14px; box-shadow: var(--raise-2); }
+.ns-item, .choice-opt, .tools-container > .active-tools-slot .tool-card { border-radius: 10px; }
+.ns-item:hover, .choice-opt:hover:not(:disabled) { background: var(--card-fill); transform: translateX(3px); }
+.choice-opt:active:not(:disabled) { transform: scale(0.985); transition-duration: var(--press); }
+.choice-opt.selected { background: var(--green-soft); box-shadow: 0 0 18px -6px var(--ok-glow); }
+/* This card can sit straight in the transcript, where it has to keep to the width of the messages. */
+.transcript > .tripo-result-card { width: 100%; max-width: 860px; margin-inline: auto; }
+.tripo-result-card .ue-link { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.media-thumb { border-radius: 11px; transition: transform 420ms var(--spring), border-color 180ms ease, box-shadow 260ms var(--glide); }
+.media-thumb:hover { transform: translateY(-3px) scale(1.015); box-shadow: var(--raise-2); }
+.tripo-result-thumb { border-radius: 11px; transition: transform 420ms var(--spring); }
+.tripo-result-thumb:hover { transform: scale(1.04); }
+.ba-knob { width: 32px; height: 32px; transition: transform 360ms var(--spring); }
+.ba-wrap:hover .ba-knob { transform: translate(-50%, -50%) scale(1.12); }
+
+/* ---------------------------------------------------------------------------
+ * Panels, lists and tabs
+ * ------------------------------------------------------------------------- */
+.popover-card, .mention-popup, .palette-box, .tripo-modal-box, .lightbox-frame { border-radius: 15px; box-shadow: var(--raise-3); }
+.popover-card { background: color-mix(in oklab, var(--surface) 97%, white); padding: 12px; }
+.prov-card, .theme-opt, .usage-cell, .usage-prov-row, .outliner-folder, .list-item, .diag-box, .mem-form, .code-box,
+.err-card, .err-stat-chip, .tripo-auth-box, .tripo-checks, .tripo-progress-box, .tripo-img-drop, .studio-3d-prov-btn { border-radius: 10px; }
+.prov-card, .theme-opt, .palette-item, .mention-row, .outliner-row, .tripo-img-drop, .d3d-panel-pick {
+  transition: background-color 110ms ease, border-color var(--fast) ease, transform 360ms var(--spring), box-shadow 200ms ease;
+}
+.theme-opt:active, .prov-card:active, .tripo-img-drop:active { transform: scale(0.985); transition-duration: var(--press); }
+.palette-item, .mention-row { border-radius: 9px; }
+.palette-item.active, .mention-row.active {
+  outline: none; background: color-mix(in srgb, var(--accent) 17%, transparent);
+  box-shadow: inset 2.5px 0 0 var(--accent-hi);
+}
+.tripo-img-drop:hover { background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev)); }
+.tripo-chk input { width: 15px; height: 15px; }
+.tripo-modal-title .prov-badge { display: inline-flex; }
+.btn-accent-sm { white-space: nowrap; flex: none; padding: 8px 16px; border-radius: 9px; }
+
+.dtab, .tripo-tab { position: relative; border-bottom: none; transition: color var(--fast) ease; }
+.dtab::after, .tripo-tab::after {
+  content: ''; position: absolute; left: 14%; right: 14%; bottom: 0; height: 2.5px; border-radius: 3px 3px 0 0;
+  background: var(--accent-hi); transform: scaleX(0); opacity: 0;
+  transition: transform 380ms var(--spring), opacity 120ms ease;
+}
+.dtab:hover::after, .tripo-tab:hover::after { transform: scaleX(0.35); opacity: 0.5; }
+.dtab.active::after, .tripo-tab.active::after { transform: scaleX(1); opacity: 1; }
+
+.usage-bar-track { height: 7px; box-shadow: var(--sunken); }
+.usage-bar-fill {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 60%);
+  transition: width 620ms var(--glide), background-color 250ms ease;
+}
+.usage-big-cost { font-size: 25px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+ * Entrances. Each plays once, when the element is first shown.
+ * ------------------------------------------------------------------------- */
+@keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(0.965); } }
+@keyframes pop-up { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(22px); } }
+@keyframes send-in { from { opacity: 0; transform: translate(10px, 16px) scale(0.92); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes stamp { 0% { transform: scale(0.8); } 55% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+.popover-card { transform-origin: top right; animation: pop-in 220ms var(--glide); }
+.mention-popup { transform-origin: bottom center; animation: pop-up 180ms var(--glide); }
+.palette-box, .tripo-modal-box, .lightbox-frame { animation: pop-in 280ms var(--glide); }
+.modal-backdrop, .lightbox-backdrop, .drop-overlay { animation: fade-in 180ms ease; }
+.drawer { animation: slide-in 300ms var(--glide); }
+.dpanel.active, .tripo-pane { animation: fade-in 170ms ease; }
+.msg, .perm-card { animation: rise-in 340ms var(--glide); }
+.msg-user { transform-origin: bottom right; animation: send-in 420ms var(--glide); }
+.next-steps-card, .msg .choice-card, .tripo-result-card, .visual-preview-card { animation: rise-in 380ms var(--glide); }
+.alert-strip, .activity-strip, .autonext-bar { animation: pop-up 220ms var(--glide); }
+.hero-empty > *, .starter-card { animation: rise-in 520ms var(--glide) backwards; }
+.hero-empty > :nth-child(2) { animation-delay: 50ms; }
+.hero-empty > :nth-child(3) { animation-delay: 90ms; }
+.starter-card:nth-child(1) { animation-delay: 120ms; }
+.starter-card:nth-child(2) { animation-delay: 155ms; }
+.starter-card:nth-child(3) { animation-delay: 190ms; }
+.starter-card:nth-child(4) { animation-delay: 225ms; }
+.starter-card:nth-child(5) { animation-delay: 260ms; }
+.starter-card:nth-child(n + 6) { animation-delay: 295ms; }
+.tool-status.completed, .choice-opt.selected .choice-num, .tool-btn.is-compile-ok svg { animation: stamp 420ms var(--glide); }
+
+@media (max-width: 680px) { .hero-empty h1 { font-size: 24px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+  .spinner-ring { animation-duration: 1.6s !important; }
+}
+
+/* Narrow docked panel: keep every top bar button reachable. */
+@media (max-width: 580px) {
+  .topbar { padding: 0 8px; gap: 6px; }
+  .topbar-left, .topbar-right { gap: 4px; }
+  .brand { flex: none; }
+  #unifiedStatusLabel { max-width: 52px; }
+  .session-wrap { min-width: 0; margin-left: 2px; }
+  .session-select { width: 100%; min-width: 0; }
+  #btnUsageMeter, #btnLiveCodingConsole { display: none; }
+  #btnLiveCoding { border-radius: 8px !important; }
+}
+
+/* --- Desk pet -------------------------------------------------------------
+ * The Slopydev avatar beside the chat box. It types and drools only while an agent or a 3D job is
+ * running, and holds still the rest of the time. The perch covers the dock, so the pet can place itself
+ * by the room that is really there. */
+.composer-dock { position: relative; }
+.pet-perch { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; z-index: 3; }
+.slopy-pet {
+  position: absolute; right: 14px; bottom: calc(100% + 4px); width: 76px; height: 76px; padding: 0;
+  border: 0; border-radius: 50%; background: none; cursor: pointer; pointer-events: auto;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45)); transition: opacity 260ms ease, transform 320ms var(--spring);
+}
+.slopy-pet:hover { transform: scale(1.06); }
+.slopy-pet:active { transform: scale(0.92); transition-duration: 260ms, var(--press); }
+.slopy-pet:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.slopy-pet svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.slopy-pet.is-away { display: none; }
+
+/* Without room beside the chat box it only drops by while there is work, so it never sits on the messages. */
+.slopy-pet:not(.is-working, .is-done) { opacity: 0; pointer-events: none; }
+@container (min-width: 1140px) {
+  .slopy-pet { right: calc((100cqw - 860px) / 4 - 60px); bottom: 14px; width: 120px; height: 120px; }
+  .slopy-pet:not(.is-working, .is-done) { opacity: 1; pointer-events: auto; }
+}
+
+.slopy-pet {
+  --ink: #1c1b2a; --wood: #7b4b2a; --water: #5cc8ff; --water-edge: #1b7fc0; --type: 260ms; --drip: 2.6s;
+}
+.slopy-pet :is(g, path, ellipse, circle, rect) { transform-box: view-box; }
+.pet-disc { fill: #ffd34d; }
+.pet-ink, .pet-wood path { fill: none; stroke: var(--ink); stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; }
+.pet-wood path { stroke: var(--wood); }
+.pet-solid, .pet-mouth, .pet-pupils { fill: var(--ink); }
+.pet-bezel { fill: #2c3144; }
+.pet-screen { fill: #2f8f69; transition: fill 400ms ease; }
+.pet-code path { fill: none; stroke: #1d6b50; stroke-width: 1.3; stroke-linecap: round; stroke-dasharray: 1; }
+.pet-face { fill: #fff; stroke: var(--ink); stroke-width: 2.7; }
+.pet-eye { fill: #fff; }
+.pet-rim { fill: none; stroke: var(--ink); stroke-width: 1.35; }
+.pet-lids path { fill: #dfe1ea; stroke: var(--ink); stroke-width: 1; }
+.pet-lids { transform: translateY(1.7px); transition: transform 300ms var(--glide); }
+.pet-drool { fill: var(--water); stroke: var(--water-edge); stroke-width: 0.5; transform-origin: 54px 49.8px; transform: scaleY(0.45); transition: transform 420ms var(--glide); }
+.pet-drop, .pet-puddle { fill: var(--water); stroke: var(--water-edge); stroke-width: 0.5; opacity: 0; }
+.pet-puddle { transform-origin: 54px 86.9px; }
+.pet-head { transform-origin: 43.5px 57px; }
+.pet-arm-near, .pet-arm-far { transform-origin: 51px 78.6px; }
+.pet-tick { fill: none; stroke: #0f4a35; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
+.pet-heart { fill: #ff5d7a; stroke: var(--ink); stroke-width: 1.2; opacity: 0; transform-origin: 84px 29px; }
+
+/* Working: hands hammer the keys, code fills the screen, and the drool gets longer until it drips. */
+.is-working .pet-screen, .is-done .pet-screen { fill: #5ae8a9; }
+.is-working .pet-lids { transform: none; }
+.is-working .pet-arm-near { animation: pet-tap var(--type) ease-in-out infinite alternate; }
+.is-working .pet-arm-far { animation: pet-tap var(--type) ease-in-out calc(var(--type) * -1) infinite alternate; }
+.is-working .pet-head { animation: pet-nod calc(var(--type) * 4) ease-in-out infinite alternate; }
+.is-working .pet-pupils { animation: pet-read 3.2s steps(1, end) infinite; }
+.is-working .pet-drool { animation: pet-drool var(--drip) ease-in infinite; }
+.is-working .pet-drop { animation: pet-drop var(--drip) linear infinite; }
+.is-working .pet-puddle { animation: pet-puddle var(--drip) ease-out infinite; }
+.is-working .pet-code path { animation: pet-code 3.2s linear infinite; }
+.is-working .pet-code path:nth-child(2) { animation-name: pet-code-2; }
+.is-working .pet-code path:nth-child(3) { animation-name: pet-code-3; }
+.is-working .pet-code path:nth-child(4) { animation-name: pet-code-4; }
+
+/* Finished: slurps the drool back up, eyes open, a tick on the screen and one happy hop. */
+.is-done .pet-lids { transform: translateY(-4px); }
+.is-done .pet-drool { transform: scaleY(0.1); }
+.is-done .pet-code { opacity: 0; }
+.is-done .pet-tick { opacity: 1; animation: pet-tick 420ms var(--glide) 120ms backwards; stroke-dashoffset: 0; }
+.is-done svg { animation: pet-hop 620ms var(--glide); }
+.is-patted .pet-heart { animation: pet-heart 1s var(--glide); }
+
+@keyframes pet-tap { from { transform: rotate(-9deg); } to { transform: rotate(1.5deg); } }
+@keyframes pet-nod { from { transform: rotate(-1.6deg); } to { transform: rotate(2.2deg); } }
+@keyframes pet-read { 0%, 100% { transform: translate(-0.5px, -0.7px); } 25% { transform: translate(0.5px, -0.2px); } 50% { transform: translate(0.3px, 0.3px); } 75% { transform: translate(-0.4px, 0.7px); } }
+@keyframes pet-drool { 0% { transform: scaleY(0.62); } 70% { transform: scaleY(1.24); } 76%, 100% { transform: scaleY(0.62); } }
+@keyframes pet-drop {
+  0%, 70% { opacity: 0; transform: translateY(-1px); animation-timing-function: step-end; }
+  71% { opacity: 1; transform: translateY(-1px); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  88% { opacity: 1; transform: translateY(13px); animation-timing-function: step-end; }
+  89%, 100% { opacity: 0; transform: translateY(13px); }
+}
+@keyframes pet-puddle { 0% { opacity: 0.9; transform: scale(1); } 45%, 87% { opacity: 0; transform: scale(1.15); } 88% { opacity: 1; transform: scale(0.35); } 100% { opacity: 0.9; transform: scale(1); } }
+@keyframes pet-code { 0% { stroke-dashoffset: 1; } 20%, 94% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pet-code-2 { 0%, 22% { stroke-dashoffset: 1; opacity: 0; } 23% { opacity: 1; } 44%, 94% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pet-code-3 { 0%, 46% { stroke-dashoffset: 1; opacity: 0; } 47% { opacity: 1; } 64%, 94% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pet-code-4 { 0%, 66% { stroke-dashoffset: 1; opacity: 0; } 67% { opacity: 1; } 82%, 94% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes pet-tick { from { stroke-dashoffset: 1; } }
+@keyframes pet-hop { 0%, 100% { transform: none; } 30% { transform: translateY(-9%) rotate(-4deg); } 62% { transform: translateY(0) scale(1.05, 0.95); } }
+@keyframes pet-heart { 0% { opacity: 0; transform: translateY(6px) scale(0.3); } 30% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-16px) scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .slopy-pet, .slopy-pet * { animation: none !important; }
+  .is-working .pet-drool { transform: none; }
+}

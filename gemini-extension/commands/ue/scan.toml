@@ -1,0 +1,7 @@
+description = "Deep semantic and spatial scan of the active Unreal Engine 5.9 level."
+prompt = """
+Perform a deep scan of the live Unreal Engine 5.9 level.
+1. Call `InfHeartSpatialToolset.GetSceneSnapshot` and `InfHeartDiagnosticsToolset.GetEditorDiagnostics`.
+2. If the user supplied a focus query (`{{args}}`), also call `InfHeartSpatialToolset.ScanSceneSemantic` for it and `GetActorRelations` on the top matching actor.
+3. Return a crisp structured overview: Map & Engine version, Actor & Folder breakdown, Lighting setup, Selected Actors, Active Blueprint/Log errors, and recommended next actions.
+"""

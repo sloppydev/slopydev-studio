@@ -1,0 +1,1583 @@
+{
+  "3": {
+    "inputs": {
+      "seed": 56,
+      "steps": 20,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "108",
+        0
+      ],
+      "positive": [
+        "299",
+        0
+      ],
+      "negative": [
+        "299",
+        1
+      ],
+      "latent_image": [
+        "87",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "15": {
+    "inputs": {
+      "clip_name": "dino_v3_L_naf_fp32.safetensors"
+    },
+    "class_type": "CLIPVisionLoader",
+    "_meta": {
+      "title": "Load CLIP Vision",
+      "cnr_id": "comfy-core",
+      "ver": "0.21.1"
+    }
+  },
+  "18": {
+    "inputs": {
+      "seed": 42,
+      "steps": 15,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "126",
+        0
+      ],
+      "positive": [
+        "91",
+        0
+      ],
+      "negative": [
+        "91",
+        1
+      ],
+      "latent_image": [
+        "91",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "23": {
+    "inputs": {
+      "seed": 42,
+      "steps": 15,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "126",
+        0
+      ],
+      "positive": [
+        "94",
+        0
+      ],
+      "negative": [
+        "94",
+        1
+      ],
+      "latent_image": [
+        "94",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "87": {
+    "inputs": {
+      "batch_size": 1
+    },
+    "class_type": "EmptyTrellis2LatentStructure",
+    "_meta": {
+      "title": "Empty Trellis2 Latent Structure",
+      "cnr_id": "comfy-core",
+      "ver": "0.21.1"
+    }
+  },
+  "91": {
+    "inputs": {
+      "positive": [
+        "299",
+        0
+      ],
+      "negative": [
+        "299",
+        1
+      ],
+      "voxel": [
+        "119",
+        0
+      ]
+    },
+    "class_type": "Trellis2ShapeStage",
+    "_meta": {
+      "title": "Trellis2 Shape Stage",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "92": {
+    "inputs": {
+      "samples": [
+        "23",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "VaeDecodeShapeTrellis",
+    "_meta": {
+      "title": "Trellis2 VAE Decode Shape",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "94": {
+    "inputs": {
+      "target_resolution": 1024,
+      "positive": [
+        "91",
+        0
+      ],
+      "negative": [
+        "91",
+        1
+      ],
+      "shape_latent": [
+        "18",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "Trellis2UpsampleStage",
+    "_meta": {
+      "title": "Trellis2 Upsample Stage",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "108": {
+    "inputs": {
+      "shift": 5,
+      "model": [
+        "125",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingSD3",
+    "_meta": {
+      "title": "ModelSamplingSD3",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "117": {
+    "inputs": {
+      "vae_name": "trellis_2_shape_vae_bf16.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "119": {
+    "inputs": {
+      "resolution": "32",
+      "samples": [
+        "3",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "VaeDecodeStructureTrellis2",
+    "_meta": {
+      "title": "Trellis2 VAE Decode Structure",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "122": {
+    "inputs": {
+      "image": "PA_monster.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Color Reference",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "125": {
+    "inputs": {
+      "multiplier": 0.7,
+      "model": [
+        "199",
+        0
+      ]
+    },
+    "class_type": "RescaleCFG",
+    "_meta": {
+      "title": "RescaleCFG",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "126": {
+    "inputs": {
+      "multiplier": 0.5,
+      "model": [
+        "279",
+        0
+      ]
+    },
+    "class_type": "RescaleCFG",
+    "_meta": {
+      "title": "RescaleCFG",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "192": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "122",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "193": {
+    "inputs": {
+      "bg_removal_name": "birefnet.safetensors"
+    },
+    "class_type": "LoadBackgroundRemovalModel",
+    "_meta": {
+      "title": "Load Background Removal Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "199": {
+    "inputs": {
+      "cfg": 1,
+      "start_percent": 0.667,
+      "end_percent": 1,
+      "model": [
+        "319",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "248": {
+    "inputs": {
+      "switch": true,
+      "on_false": [
+        "122",
+        1
+      ],
+      "on_true": [
+        "192",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: Remove background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "279": {
+    "inputs": {
+      "cfg": 1,
+      "start_percent": 0.769,
+      "end_percent": 1,
+      "model": [
+        "319",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "299": {
+    "inputs": {
+      "clip_vision_model": [
+        "15",
+        0
+      ],
+      "image": [
+        "312",
+        0
+      ]
+    },
+    "class_type": "Trellis2Conditioning",
+    "_meta": {
+      "title": "Trellis2 Conditioning",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "312": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.1,
+      "grow_mask": 0,
+      "background": "#000000",
+      "images": [
+        "122",
+        0
+      ],
+      "masks": [
+        "248",
+        0
+      ]
+    },
+    "class_type": "ImageCropToMask",
+    "_meta": {
+      "title": "Crop Image to Mask",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "319": {
+    "inputs": {
+      "unet_name": "trellis_2_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "406": {
+    "inputs": {
+      "clip_name": "dino_v3_vit_h_bf16.safetensors"
+    },
+    "class_type": "CLIPVisionLoader",
+    "_meta": {
+      "title": "Load CLIP Vision"
+    }
+  },
+  "407": {
+    "inputs": {
+      "unet_name": "direct3d_v3_1.1_512_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Direct3D-V3 1.1 \u00b7 512"
+    }
+  },
+  "408": {
+    "inputs": {
+      "unet_name": "direct3d_v3_1.1_1024_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Direct3D-V3 1.1 \u00b7 1024"
+    }
+  },
+  "409": {
+    "inputs": {
+      "unet_name": "direct3d_v3_1.1_1536_bf16.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Direct3D-V3 1.1 \u00b7 1536"
+    }
+  },
+  "410": {
+    "inputs": {
+      "resolution": "512",
+      "clip_vision": [
+        "406",
+        0
+      ],
+      "mesh": [
+        "92",
+        0
+      ],
+      "front_image": [
+        "450",
+        0
+      ],
+      "front_mask": [
+        "451",
+        0
+      ]
+    },
+    "class_type": "Direct3DV3Conditioning",
+    "_meta": {
+      "title": "Direct3D-V3 Conditioning"
+    }
+  },
+  "411": {
+    "inputs": {
+      "cfg": 4,
+      "start_percent": 0.1,
+      "end_percent": 0.9,
+      "model": [
+        "407",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override"
+    }
+  },
+  "412": {
+    "inputs": {
+      "seed": 2026,
+      "steps": 15,
+      "cfg": 1,
+      "sampler_name": "lcm",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "411",
+        0
+      ],
+      "positive": [
+        "472",
+        0
+      ],
+      "negative": [
+        "473",
+        0
+      ],
+      "latent_image": [
+        "474",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "413": {
+    "inputs": {
+      "resolution": "1024",
+      "positive": [
+        "472",
+        0
+      ],
+      "samples": [
+        "412",
+        0
+      ]
+    },
+    "class_type": "Direct3DV3UpsampleStage",
+    "_meta": {
+      "title": "Direct3D-V3 Upsample Stage"
+    }
+  },
+  "414": {
+    "inputs": {
+      "cfg": 4,
+      "start_percent": 0.1,
+      "end_percent": 0.9,
+      "model": [
+        "408",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override"
+    }
+  },
+  "415": {
+    "inputs": {
+      "seed": 2026,
+      "steps": 15,
+      "cfg": 1,
+      "sampler_name": "lcm",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "414",
+        0
+      ],
+      "positive": [
+        "413",
+        0
+      ],
+      "negative": [
+        "413",
+        1
+      ],
+      "latent_image": [
+        "413",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "416": {
+    "inputs": {
+      "resolution": "1536",
+      "positive": [
+        "413",
+        0
+      ],
+      "samples": [
+        "415",
+        0
+      ]
+    },
+    "class_type": "Direct3DV3UpsampleStage",
+    "_meta": {
+      "title": "Direct3D-V3 Upsample Stage"
+    }
+  },
+  "417": {
+    "inputs": {
+      "cfg": 4,
+      "start_percent": 0.1,
+      "end_percent": 0.9,
+      "model": [
+        "425",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override"
+    }
+  },
+  "418": {
+    "inputs": {
+      "seed": 2026,
+      "steps": 15,
+      "cfg": 1,
+      "sampler_name": "lcm",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "417",
+        0
+      ],
+      "positive": [
+        "416",
+        0
+      ],
+      "negative": [
+        "416",
+        1
+      ],
+      "latent_image": [
+        "416",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "419": {
+    "inputs": {
+      "samples": [
+        "475",
+        0
+      ]
+    },
+    "class_type": "Direct3DV3Decode",
+    "_meta": {
+      "title": "Direct3D-V3 Decode"
+    }
+  },
+  "420": {
+    "inputs": {
+      "resolution": 1536,
+      "sign_mode": "solid",
+      "sign_mode.fill": 20,
+      "sign_mode.qef": false,
+      "band": 1,
+      "project_back": 0,
+      "fix_poles": false,
+      "smooth_iters": 0,
+      "drop_small_components": 0,
+      "precluster_max_verts": 20000000,
+      "mesh": [
+        "419",
+        0
+      ]
+    },
+    "class_type": "RemeshMesh",
+    "_meta": {
+      "title": "Remesh Mesh (Narrow-Band DC)"
+    }
+  },
+  "421": {
+    "inputs": {
+      "target_face_count": 150000,
+      "placement_mode": "midpoint",
+      "mesh": [
+        "420",
+        0
+      ]
+    },
+    "class_type": "DecimateMesh",
+    "_meta": {
+      "title": "Decimate Mesh"
+    }
+  },
+  "422": {
+    "inputs": {
+      "filename_prefix": "3d/D3D11_Native_refined",
+      "image": "",
+      "mesh": [
+        "421",
+        0
+      ]
+    },
+    "class_type": "SaveGLB",
+    "_meta": {
+      "title": "Save GLB (refined mesh)"
+    }
+  },
+  "425": {
+    "inputs": {
+      "attention": "pytorch attention",
+      "model": [
+        "409",
+        0
+      ]
+    },
+    "class_type": "ModelAttentionBackend",
+    "_meta": {
+      "title": "Model Attention Backend"
+    }
+  },
+  "450": {
+    "inputs": {
+      "image": "PA_monster_clay.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Grey Clay Refiner",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "451": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "450",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background (reference)",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "470": {
+    "inputs": {
+      "value": true
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Views: true = multiview (sheet), false = single picture",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "471": {
+    "inputs": {
+      "value": false
+    },
+    "class_type": "PrimitiveBoolean",
+    "_meta": {
+      "title": "Final detail: true = 1536, false = 1024",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "472": {
+    "inputs": {
+      "switch": [
+        "470",
+        0
+      ],
+      "on_false": [
+        "410",
+        0
+      ],
+      "on_true": [
+        "1410",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: positive (Views)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "473": {
+    "inputs": {
+      "switch": [
+        "470",
+        0
+      ],
+      "on_false": [
+        "410",
+        1
+      ],
+      "on_true": [
+        "1410",
+        1
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: negative (Views)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "474": {
+    "inputs": {
+      "switch": [
+        "470",
+        0
+      ],
+      "on_false": [
+        "410",
+        2
+      ],
+      "on_true": [
+        "1410",
+        2
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: latent (Views)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "475": {
+    "inputs": {
+      "switch": [
+        "471",
+        0
+      ],
+      "on_false": [
+        "415",
+        0
+      ],
+      "on_true": [
+        "418",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: final samples (Final detail)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "476": {
+    "inputs": {
+      "switch": [
+        "470",
+        0
+      ],
+      "on_false": [
+        "92",
+        0
+      ],
+      "on_true": [
+        "1092",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: coarse mesh for the preview (Views)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "477": {
+    "inputs": {
+      "mesh": [
+        "476",
+        0
+      ]
+    },
+    "class_type": "MeshToFile3D",
+    "_meta": {
+      "title": "Create 3D File (from Mesh)",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "478": {
+    "inputs": {
+      "viewport_state": "",
+      "width": 1024,
+      "height": 1024,
+      "model_3d": [
+        "477",
+        0
+      ]
+    },
+    "class_type": "Preview3DAdvanced",
+    "_meta": {
+      "title": "Coarse mesh",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "479": {
+    "inputs": {
+      "switch": [
+        "470",
+        0
+      ],
+      "on_false": [
+        "312",
+        0
+      ],
+      "on_true": [
+        "481",
+        0
+      ]
+    },
+    "class_type": "ComfySwitchNode",
+    "_meta": {
+      "title": "Switch: cut-out for the preview (Views)",
+      "cnr_id": "comfy-core",
+      "ver": "0.45.4"
+    }
+  },
+  "480": {
+    "inputs": {
+      "images": [
+        "479",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Cut-out",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "481": {
+    "inputs": {
+      "images.image0": [
+        "1312",
+        0
+      ],
+      "images.image1": [
+        "1349",
+        0
+      ],
+      "images.image2": [
+        "1350",
+        0
+      ],
+      "images.image3": [
+        "1352",
+        0
+      ]
+    },
+    "class_type": "BatchImagesNode",
+    "_meta": {
+      "title": "Join the four cut-outs",
+      "cnr_id": "comfy-core",
+      "ver": "0.49.0"
+    }
+  },
+  "1003": {
+    "inputs": {
+      "seed": 56,
+      "steps": 30,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "1108",
+        0
+      ],
+      "positive": [
+        "1324",
+        0
+      ],
+      "negative": [
+        "1324",
+        1
+      ],
+      "latent_image": [
+        "1087",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "1018": {
+    "inputs": {
+      "seed": 42,
+      "steps": 20,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "1126",
+        0
+      ],
+      "positive": [
+        "1091",
+        0
+      ],
+      "negative": [
+        "1091",
+        1
+      ],
+      "latent_image": [
+        "1091",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "1023": {
+    "inputs": {
+      "seed": 42,
+      "steps": 12,
+      "cfg": 7.5,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "1126",
+        0
+      ],
+      "positive": [
+        "1094",
+        0
+      ],
+      "negative": [
+        "1094",
+        1
+      ],
+      "latent_image": [
+        "1094",
+        2
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "1087": {
+    "inputs": {
+      "batch_size": 1
+    },
+    "class_type": "EmptyTrellis2LatentStructure",
+    "_meta": {
+      "title": "Empty Trellis2 Latent Structure",
+      "cnr_id": "comfy-core",
+      "ver": "0.21.1"
+    }
+  },
+  "1091": {
+    "inputs": {
+      "positive": [
+        "1324",
+        0
+      ],
+      "negative": [
+        "1324",
+        1
+      ],
+      "voxel": [
+        "1119",
+        0
+      ]
+    },
+    "class_type": "Trellis2ShapeStage",
+    "_meta": {
+      "title": "Trellis2 Shape Stage",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1092": {
+    "inputs": {
+      "samples": [
+        "1023",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "VaeDecodeShapeTrellis",
+    "_meta": {
+      "title": "Trellis2 VAE Decode Shape",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "1094": {
+    "inputs": {
+      "target_resolution": 1536,
+      "positive": [
+        "1091",
+        0
+      ],
+      "negative": [
+        "1091",
+        1
+      ],
+      "shape_latent": [
+        "1018",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "Trellis2UpsampleStage",
+    "_meta": {
+      "title": "Trellis2 Upsample Stage",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1108": {
+    "inputs": {
+      "shift": 5,
+      "model": [
+        "1125",
+        0
+      ]
+    },
+    "class_type": "ModelSamplingSD3",
+    "_meta": {
+      "title": "ModelSamplingSD3",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1119": {
+    "inputs": {
+      "resolution": "32",
+      "samples": [
+        "1003",
+        0
+      ],
+      "vae": [
+        "117",
+        0
+      ]
+    },
+    "class_type": "VaeDecodeStructureTrellis2",
+    "_meta": {
+      "title": "Trellis2 VAE Decode Structure",
+      "cnr_id": "comfy-core",
+      "ver": "0.17.0"
+    }
+  },
+  "1125": {
+    "inputs": {
+      "multiplier": 0.7,
+      "model": [
+        "1199",
+        0
+      ]
+    },
+    "class_type": "RescaleCFG",
+    "_meta": {
+      "title": "RescaleCFG",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1126": {
+    "inputs": {
+      "multiplier": 0.5,
+      "model": [
+        "1279",
+        0
+      ]
+    },
+    "class_type": "RescaleCFG",
+    "_meta": {
+      "title": "RescaleCFG",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1192": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "1338",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1199": {
+    "inputs": {
+      "cfg": 1,
+      "start_percent": 0.667,
+      "end_percent": 1,
+      "model": [
+        "1319",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1279": {
+    "inputs": {
+      "cfg": 1,
+      "start_percent": 0.769,
+      "end_percent": 1,
+      "model": [
+        "1319",
+        0
+      ]
+    },
+    "class_type": "CFGOverride",
+    "_meta": {
+      "title": "CFG Override",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1312": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.1,
+      "grow_mask": 0,
+      "background": "#000000",
+      "images": [
+        "1338",
+        0
+      ],
+      "masks": [
+        "1192",
+        0
+      ]
+    },
+    "class_type": "ImageCropToMask",
+    "_meta": {
+      "title": "Crop Image to Mask",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1319": {
+    "inputs": {
+      "unet_name": "pixal3d_multiview_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1324": {
+    "inputs": {
+      "fov": 20,
+      "clip_vision_model": [
+        "15",
+        0
+      ],
+      "front": [
+        "1312",
+        0
+      ],
+      "left": [
+        "1349",
+        0
+      ],
+      "back": [
+        "1350",
+        0
+      ],
+      "right": [
+        "1352",
+        0
+      ]
+    },
+    "class_type": "Pixal3DMultiViewConditioning",
+    "_meta": {
+      "title": "Pixal3D Multi-View Conditioning"
+    }
+  },
+  "1338": {
+    "inputs": {
+      "crop_region": {
+        "x": 0,
+        "y": 0,
+        "width": 1015,
+        "height": 1344
+      },
+      "image": [
+        "1364",
+        0
+      ]
+    },
+    "class_type": "ImageCropV2",
+    "_meta": {
+      "title": "Crop Image"
+    }
+  },
+  "1341": {
+    "inputs": {
+      "crop_region": {
+        "x": 1015,
+        "y": 0,
+        "width": 611,
+        "height": 1344
+      },
+      "image": [
+        "1364",
+        0
+      ]
+    },
+    "class_type": "ImageCropV2",
+    "_meta": {
+      "title": "Crop Image"
+    }
+  },
+  "1342": {
+    "inputs": {
+      "crop_region": {
+        "x": 1626,
+        "y": 0,
+        "width": 1027,
+        "height": 1344
+      },
+      "image": [
+        "1364",
+        0
+      ]
+    },
+    "class_type": "ImageCropV2",
+    "_meta": {
+      "title": "Crop Image"
+    }
+  },
+  "1345": {
+    "inputs": {
+      "crop_region": {
+        "x": 2653,
+        "y": 0,
+        "width": 515,
+        "height": 1344
+      },
+      "image": [
+        "1364",
+        0
+      ]
+    },
+    "class_type": "ImageCropV2",
+    "_meta": {
+      "title": "Crop Image"
+    }
+  },
+  "1348": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "1341",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1349": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.1,
+      "grow_mask": 0,
+      "background": "#000000",
+      "images": [
+        "1341",
+        0
+      ],
+      "masks": [
+        "1348",
+        0
+      ]
+    },
+    "class_type": "ImageCropToMask",
+    "_meta": {
+      "title": "Crop Image to Mask",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1350": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.1,
+      "grow_mask": 0,
+      "background": "#000000",
+      "images": [
+        "1342",
+        0
+      ],
+      "masks": [
+        "1351",
+        0
+      ]
+    },
+    "class_type": "ImageCropToMask",
+    "_meta": {
+      "title": "Crop Image to Mask",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1351": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "1342",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1352": {
+    "inputs": {
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.1,
+      "grow_mask": 0,
+      "background": "#000000",
+      "images": [
+        "1345",
+        0
+      ],
+      "masks": [
+        "1353",
+        0
+      ]
+    },
+    "class_type": "ImageCropToMask",
+    "_meta": {
+      "title": "Crop Image to Mask",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1353": {
+    "inputs": {
+      "resolution": 1024,
+      "bg_removal_model": [
+        "193",
+        0
+      ],
+      "image": [
+        "1345",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "1364": {
+    "inputs": {
+      "image": "PA_orc_sheet.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load 4-View Sheet"
+    }
+  },
+  "1410": {
+    "inputs": {
+      "resolution": "512",
+      "clip_vision": [
+        "406",
+        0
+      ],
+      "mesh": [
+        "1092",
+        0
+      ],
+      "front_image": [
+        "1338",
+        0
+      ],
+      "front_mask": [
+        "1192",
+        0
+      ],
+      "left_image": [
+        "1341",
+        0
+      ],
+      "left_mask": [
+        "1348",
+        0
+      ],
+      "back_image": [
+        "1342",
+        0
+      ],
+      "back_mask": [
+        "1351",
+        0
+      ],
+      "right_image": [
+        "1345",
+        0
+      ],
+      "right_mask": [
+        "1353",
+        0
+      ]
+    },
+    "class_type": "Direct3DV3Conditioning",
+    "_meta": {
+      "title": "Direct3D-V3 Conditioning"
+    }
+  }
+}

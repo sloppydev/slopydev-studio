@@ -1,0 +1,13 @@
+{
+  "name": "infheart-unreal",
+  "version": "1.0.0",
+  "description": "InfHeartOS Studio OS for Unreal Engine 5.9 — connects Google Gemini CLI (Google AI Ultra) directly to UE 5.9 native ModelContextProtocol + 42 Epic Toolsets + 6 InfHeartOS C++ Spatial/Capture/BatchEdit/Foliage/EnhancedInput/Diagnostics Toolsets.",
+  "contextFileName": "GEMINI.md",
+  "mcpServers": {
+    "unreal-infheart": {
+      "command": "python",
+      "args": ["${extensionPath}${/}..${/}mcp-bridge${/}infheart_ue_bridge.py"],
+      "cwd": "${extensionPath}"
+    }
+  }
+}

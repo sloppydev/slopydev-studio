@@ -1,0 +1,9 @@
+description = "Run an automated Play-In-Editor (PIE) smoke test, capture game frames and logs, and diagnose runtime issues."
+prompt = """
+Run an automated Play-In-Editor (PIE) smoke test in Unreal Engine 5.9 (scenario: {{args}}):
+1. Check `InfHeartDiagnosticsToolset.GetEditorDiagnostics` to ensure zero Blueprint compile errors before PIE.
+2. Start PIE (`EditorAppToolset.StartPIE`), optionally apply test inputs via `InputToolset` or UI clicks via `SlateInspectorToolset`, and capture the live game viewport via `SceneCaptureToolset.CaptureGameViewport`.
+3. Stop PIE (`EditorAppToolset.StopPIE`).
+4. Inspect `InfHeartDiagnosticsToolset.GetRecentLogs(MinVerbosity="Warning")` for any runtime Accessed None, Blueprint exceptions, physics warnings, or missing bindings.
+5. Report PASS/FAIL with concrete runtime log and screenshot evidence.
+"""

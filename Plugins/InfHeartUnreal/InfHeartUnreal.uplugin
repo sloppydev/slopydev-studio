@@ -1,0 +1,56 @@
+{
+	"FileVersion": 3,
+	"Version": 5,
+	"VersionName": "2.4.0",
+	"FriendlyName": "SLOPYDEV Studio for Unreal",
+	"Description": "SLOPYDEV — Multi-subscription AI Studio OS for Unreal Engine 5.9 with Tripo 3D Cloud + free Local Direct3D-V3 1.1 (ComfyUI) generation, direct PBR import, Geometry Script cleanup/decimation, and StaticMesh auto-LOD pipeline across 8 native C++ Toolsets.",
+	"Category": "AI",
+	"CreatedBy": "SLOPYDEV",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EngineVersion": "5.9.0",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "InfHeartUnrealEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModelContextProtocol",
+			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
+		},
+		{
+			"Name": "EditorScriptingUtilities",
+			"Enabled": true
+		},
+		{
+			"Name": "EnhancedInput",
+			"Enabled": true
+		},
+		{
+			"Name": "PythonScriptPlugin",
+			"Enabled": true
+		},
+		{
+			"Name": "GeometryScripting",
+			"Enabled": true
+		},
+		{
+			"Name": "MeshModelingToolset",
+			"Enabled": true
+		}
+	]
+}

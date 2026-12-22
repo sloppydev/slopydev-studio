@@ -1,0 +1,9 @@
+description = "Plan, batch-build in single Undo steps, and physics+visually verify a feature or environment in UE 5.9."
+prompt = """
+Execute a disciplined InfHeartOS build workflow in Unreal Engine 5.9 for: {{args}}
+1. Inspect live scene first (`InfHeartSpatialToolset.GetSceneSnapshot` + `ReadProjectMemory`).
+2. Outline a concise deliverable-oriented plan before mutating the level.
+3. Build cleanly using native UE 5.9 toolsets (`InfHeartBatchEditToolset` for atomic single-undo placement/ground-snap/alignment, `BlueprintDslToolset` for Blueprints, `MaterialToolset`/`PCGToolset`/`InfHeartFoliageToolset`/`InfHeartEnhancedInputToolset` as needed).
+4. Verify EVERYTHING with `InfHeartSpatialToolset.VerifySceneContract` (`ground_contact`, `no_overlap`, `blueprint_compiled`, `no_recent_log_errors`) AND non-destructive offscreen capture (`InfHeartCaptureToolset.CaptureActorMultiAngle` / `CaptureOffscreenPOV`).
+5. Fix any floating, clipping, or compile issues until all checks pass, then present verified evidence and assumptions.
+"""

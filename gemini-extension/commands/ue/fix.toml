@@ -1,0 +1,8 @@
+description = "Diagnose and repair live Unreal Engine 5.9 Output Log errors, Blueprint compile errors, and MapCheck issues."
+prompt = """
+Diagnose and fix live errors in the Unreal Engine 5.9 project (focus: {{args}}):
+1. Call `InfHeartDiagnosticsToolset.GetEditorDiagnostics`, `GetRecentLogs(MinVerbosity="Error")`, and `RunMapCheck`.
+2. Inspect each broken Blueprint (`BlueprintDslToolset.Read`) or offending actor (`InfHeartSpatialToolset.GetActorRelations`).
+3. Apply minimal, reversible root-cause fixes and recompile affected Blueprints (`BlueprintToolset.CompileBlueprint`).
+4. Re-verify zero compile errors and zero new log errors via `InfHeartSpatialToolset.VerifySceneContract`.
+"""
