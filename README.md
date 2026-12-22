@@ -1,5 +1,9 @@
 # SLOPYDEV Studio for Unreal Engine 5.9
 
+[![SLOPYDEV building a campsite in Unreal, sped up](docs/demo/preview.webp)](docs/demo/slopydev-demo.mp4)
+
+*One message in a new, empty project. Claude built this campsite in about 21 minutes; the preview is cut and sped up. [Watch the one-minute clip](docs/demo/slopydev-demo.mp4).*
+
 An AI studio inside the Unreal editor. Chat with an AI agent in a docked panel, and it builds in your open level: it places and edits actors, writes Blueprints and C++, makes 3D models and checks its own work.
 
 You use the AI plans you already pay for. SLOPYDEV runs the official command-line apps, and each person signs in with their own account. No keys or sign-ins are stored in this repository.
@@ -16,6 +20,28 @@ You use the AI plans you already pay for. SLOPYDEV runs the official command-lin
 - **Smart free 3D:** a switch that makes agents reuse what you have, build simple shapes themselves, and use Direct3D only for detailed models. It never spends Tripo credits.
 - **Import included:** materials, LODs and collision are set up for you.
 - **Slopy:** a desk pet that types and drools while the agent works. Type `/pet` to hide it.
+
+## Screenshots
+
+The finished campsite:
+
+![A campsite at night with a fire, log seats, a tent and pine trees](docs/demo/campsite.jpg)
+
+![The same campsite from further back](docs/demo/campsite-wide.jpg)
+
+SLOPYDEV at work next to the level, with Slopy at the bottom right:
+
+![The Unreal editor and the SLOPYDEV panel side by side, by day](docs/demo/building-by-day.jpg)
+
+![The same view after the agent added the night sky and firelight](docs/demo/building-by-night.jpg)
+
+| Pick your AI | 3D studio | Ready-made wizards |
+|---|---|---|
+| ![The AI menu with Google, Claude, ChatGPT and Grok](docs/demo/pick-your-ai.png) | ![The 3D studio window](docs/demo/3d-studio.png) | ![The list of slash commands](docs/demo/slash-wizards.png) |
+
+When it's done, it suggests next steps and keeps an undo button ready:
+
+![Suggested next steps and the undo button](docs/demo/next-steps-and-undo.png)
 
 ## What you need
 
