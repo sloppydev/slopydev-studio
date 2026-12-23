@@ -104,3 +104,46 @@ def test_restored_code_looks_new_to_the_compiler_and_assets_keep_their_time(proj
     saved.restore(first)
     assert (project / "Hero.cpp").stat().st_mtime > 1000
     assert (project / "Hero.uasset").stat().st_mtime == 1000
+
+
+def test_live_coding_leftovers_are_left_alone(project: pathlib.Path) -> None:
+    patch = project / "Binaries/Win64/Mars.patch_0.exe"
+    patch.parent.mkdir(parents=True)
+    patch.write_text("1")
+    saved = snapshots.Snapshots(project)
+    name = saved.take("good")
+    patch.write_text("2")
+    change = saved.restore(name)
+    assert patch.read_text() == "2" and change == snapshots.Change([], [])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows locks open files")
+def test_a_held_file_is_named_and_the_second_try_finishes(project: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(snapshots, "HELD_WAIT_S", 0.0)
+    saved = snapshots.Snapshots(project)
+    name = saved.take("good")
+    hero = project / "Content/Hero.uasset"
+    hero.write_text("changed")
+    with hero.open("rb"), pytest.raises(snapshots.SnapshotError, match="go back to"):
+        saved.restore(name)
+    assert hero.read_text() == "changed"
+    saved.restore(name)
+    assert hero.read_text() == "hero 1"
+
+
+def test_a_loaded_module_is_moved_out_of_the_way(project: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    saved = snapshots.Snapshots(project)
+    name = saved.take("good")
+    hero = project / "Content/Hero.uasset"
+    hero.write_text("changed")
+    real = os.replace
+
+    def replace(source: object, target: object) -> None:
+        if str(target) == str(hero) and hero.exists():
+            raise PermissionError(5, "Access is denied")
+        real(source, target)
+
+    monkeypatch.setattr(snapshots.os, "replace", replace)
+    saved.restore(name)
+    assert hero.read_text() == "hero 1"
+    assert [p.read_text() for p in saved.root.glob("set_aside/*/Content/Hero.uasset")] == ["changed"]

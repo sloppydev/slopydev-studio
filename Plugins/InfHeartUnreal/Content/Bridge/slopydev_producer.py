@@ -33,7 +33,7 @@ TEST_GRACE_S = 15 * 60
 LIMIT_WAIT_S = 30 * 60
 MAX_FAILURES_IN_A_ROW = 4
 WAIT_S = 5.0
-REBUILT = "Since the builder's notes, the Producer has built all code normally and restarted Unreal: the modules on disk are up to date."
+BUILT = "Measured by the Producer just now: the project's modules on disk are up to date with the code. Older notes that say otherwise are outdated."
 LIMIT_WORDS = ("limit", "quota", "overloaded", "429", "529", "resets")
 
 
@@ -170,8 +170,6 @@ class Producer:
         self.editor.close()
         problem = self.editor.start()
         self.log("rebuilt", problem=problem[:1000])
-        if not problem:
-            self.keep(last_words=f"{REBUILT}\n{self.state.get('last_words', '')}")
         return problem
 
     def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> Json:
@@ -257,7 +255,8 @@ class Producer:
         for _ in range(MAX_FAILURES_IN_A_ROW):
             self.editor.ensure_up()
             self.editor.save()  # also ends a game that something left running
-            report = self.test(f"{what} {self.state.get('last_words', '')}", should_do, focus, minutes)
+            built = "" if self.editor.has_unbuilt_code() else BUILT
+            report = self.test(f"{what} {built}\nThe builder's words: {self.state.get('last_words', '')}", should_do, focus, minutes)
             if report:
                 return report
             self.pause(60)
@@ -287,10 +286,11 @@ class Producer:
     def go_back(self, name: str = "") -> None:
         name = name or self.state["best"].get("snapshot") or self.state["first_version"]
         self.keep(doing=f"Going back to version {name}")
-        self.editor.ensure_up()
-        if self.editor.save():
-            raise Stop("The last good version could not be brought back, because Unreal has work that cannot be saved.")
-        self.editor.close()
+        if self.editor.is_open():
+            self.editor.ensure_up()
+            if self.editor.save():
+                raise Stop(f"Version {name} could not be brought back, because Unreal has work that cannot be saved.")
+            self.editor.close()
         change = self.saved.restore(name)
         self.log("went_back", name=name, restored=len(change.restored), set_aside=len(change.set_aside))
         self.keep(has_unconfirmed_work=False)

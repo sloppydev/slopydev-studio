@@ -31,6 +31,7 @@ class FakeEditor:
     url = "http://127.0.0.1:1/mcp"
     is_stopped: Callable[[], bool]
     is_code_new = False
+    is_up = True
 
     def __init__(self) -> None:
         self.calls: List[str] = []
@@ -43,6 +44,9 @@ class FakeEditor:
 
     def has_unbuilt_code(self) -> bool:
         return self.is_code_new
+
+    def is_open(self) -> bool:
+        return self.is_up
 
     def close(self) -> None:
         self.calls.append("close")
@@ -68,6 +72,7 @@ class Rehearsal(producer.Producer):
         return "s1"
 
     def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> dict:
+        self.told = what_changed
         return self.reports.pop(0)
 
     def pause(self, seconds: float) -> None:
@@ -224,7 +229,6 @@ def test_new_code_is_built_before_the_critic_plays(make: Callable[..., Rehearsal
     job.editor.is_code_new = True
     job.run()
     assert job.editor.calls == ["close", "start"] and job.state["tasks"][0]["state"] == "done"
-    assert job.state["last_words"].startswith(producer.REBUILT)
 
 
 def test_code_that_does_not_build_goes_back_to_the_builder(make: Callable[..., Rehearsal]) -> None:
@@ -297,3 +301,20 @@ def test_a_refused_full_playthrough_is_tried_again(make: Callable[..., Rehearsal
     job = make([report({DODGE: "works"}), {}, report({}, 8, verdict="pass")])
     job.run()
     assert job.state["verdict"] == "pass"
+
+
+def test_the_critic_is_told_whether_the_code_is_built(make: Callable[..., Rehearsal]) -> None:
+    job = make([report({DODGE: "works"})] * 2)
+    job.play_until_reported("Task.", [DODGE], "", 12)
+    assert producer.BUILT in job.told
+    job.editor.is_code_new = True
+    job.play_until_reported("Task.", [DODGE], "", 12)
+    assert producer.BUILT not in job.told
+
+
+def test_going_back_works_while_unreal_is_closed(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    name = job.saved.take("good")
+    job.editor.is_up = False
+    job.go_back(name)
+    assert job.editor.calls == ["start"]

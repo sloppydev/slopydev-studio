@@ -78,6 +78,9 @@ class Editor:
             time.sleep(POLL_S)
         return False
 
+    def is_open(self) -> bool:
+        return self.answers() or bool(self.pid and _is_running(self.pid))
+
     def ensure_up(self) -> str:
         """Leaves Unreal running and answering. Returns what had to be done, or nothing."""
         if self.answers():

@@ -10,11 +10,15 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import time
-from typing import Any, Dict, Iterator, List, NamedTuple
+from typing import Any, Callable, Dict, Iterator, List, NamedTuple
 
 LEFT_OUT = frozenset({"Saved", "Intermediate", "DerivedDataCache", ".git", ".vs", "node_modules", "__pycache__"})
+LEFTOVER = re.compile(r"\.patch_\d+\.\w+$|\.restoring$")  # Live Coding's patches: a restart never loads them, and Unreal may hold them
+HELD_WAIT_S = 45.0
+RETRY_S = 1.0
 CODE = frozenset({".cpp", ".h", ".inl", ".cs"})
 CHUNK = 4 * 1024 * 1024
 SPARE_BYTES = 20 * 1024 ** 3
@@ -30,6 +34,18 @@ class Change(NamedTuple):
     set_aside: List[str]
 
 
+def _patiently(action: Callable[[], None]) -> None:
+    """A program that is closing, or a virus scan, holds a file for a moment."""
+    until = time.monotonic() + HELD_WAIT_S
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() >= until:
+                raise
+            time.sleep(RETRY_S)
+
+
 class Snapshots:
     def __init__(self, project_dir: pathlib.Path) -> None:
         self.project = project_dir
@@ -39,7 +55,7 @@ class Snapshots:
     def _files(self) -> Iterator[pathlib.Path]:
         for folder, folders, names in os.walk(self.project):
             folders[:] = sorted(f for f in folders if f not in LEFT_OUT)
-            yield from (pathlib.Path(folder) / name for name in sorted(names))
+            yield from (pathlib.Path(folder) / name for name in sorted(names) if not LEFTOVER.search(name))
 
     def _manifest(self, name: str) -> pathlib.Path:
         return self.root / f"{name}.json"
@@ -97,26 +113,40 @@ class Snapshots:
 
     def restore(self, name: str) -> Change:
         """Brings a version back. Unreal must be closed. The present state is saved first."""
-        wanted = self.load(name)["files"]
+        wanted = {k: f for k, f in self.load(name)["files"].items() if not LEFTOVER.search(k)}
         missing = [k for k, f in wanted.items() if not (self.objects / f["sha"][:2] / f["sha"]).exists()]
         if missing:
             raise SnapshotError(f"The saved version {name} is not complete ({len(missing)} files are missing). Nothing was changed.")
-        present = self.load(self.take(f"before going back to {name}"))["files"]
+        now = self.take(f"before going back to {name}")
+        present = self.load(now)["files"]
         aside = self.root / "set_aside" / time.strftime("%Y%m%d-%H%M%S")
         extra = [k for k in present if k not in wanted]
-        for key in extra:
-            (aside / key).parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(self.project / key), str(aside / key))
         changed = [k for k, f in wanted.items() if k not in present or present[k]["sha"] != f["sha"]]
-        for key in changed:
-            self._bring_back(key, wanted[key])
+        try:
+            for key in extra:
+                self._move_aside(self.project / key, aside / key)
+            for key in changed:
+                self._bring_back(key, wanted[key], aside)
+        except OSError as exc:
+            raise SnapshotError(
+                f"Only a part of version {name} is back, because another program holds a file ({exc}). Close that program and go back to "
+                f"{name} again to finish. To undo it, go back to {now}, the state from just before.") from exc
         return Change(changed, extra)
 
-    def _bring_back(self, key: str, file: Json) -> None:
+    @staticmethod
+    def _move_aside(source: pathlib.Path, target: pathlib.Path) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _patiently(lambda: os.replace(source, target))
+
+    def _bring_back(self, key: str, file: Json, aside: pathlib.Path) -> None:
         target = self.project / key
         target.parent.mkdir(parents=True, exist_ok=True)
         spare = target.with_name(target.name + ".restoring")
         shutil.copyfile(self.objects / file["sha"][:2] / file["sha"], spare)
         if target.suffix not in CODE:  # code keeps the present time, or the compiler takes it for already built
             os.utime(spare, ns=(file["mtime"], file["mtime"]))
-        os.replace(spare, target)
+        try:
+            os.replace(spare, target)
+        except PermissionError:  # a module that is still loaded cannot be overwritten, but it can be moved
+            self._move_aside(target, aside / key)
+            _patiently(lambda: os.replace(spare, target))
