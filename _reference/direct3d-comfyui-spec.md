@@ -15,8 +15,8 @@ Free local 3D mesh generation backend powered by [PixelArtistry-Direct3D-V3-1.1]
 - **Minimum requirements:** ComfyUI `>= 0.49.0`, 64-bit Python 3.12, `Install-Direct3D-V3-1.1.bat` installed custom nodes & weights.
 - **Hardware guidance (RTX 4090 / 32 GB RAM):** 24 GB VRAM handles `full_quality_bf16` easily, but 4-view can peak ~51 GB system RAM — use `low_8gb` or a 40+ GB Windows pagefile on 32 GB RAM machines.
 
-## 2. Exported API Workflow JSON Files
-The upstream repo ships UI-format workflows (`"nodes": [...]`). Open each workflow in ComfyUI (**Settings -> Enable Dev Mode Options -> Workflow -> Export (API)**) and drop the exported API JSONs into `Plugins/InfHeartUnreal/Content/Bridge/workflows/` (or your custom `workflow_dir`):
+## 2. Workflow Files (included)
+The workflow files SLOPYDEV needs are already in `Plugins/InfHeartUnreal/Content/Bridge/workflows/`, so there is nothing to export. Only the grey clay refiner is not included; it is optional. To replace a workflow with your own version, export it from ComfyUI in API format under the same filename: see the [steps in that folder](../Plugins/InfHeartUnreal/Content/Bridge/workflows/README.md).
 
 | Mode / Profile | Required Filename | Upstream Source Workflow |
 |---|---|---|

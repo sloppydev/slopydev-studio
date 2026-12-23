@@ -49,34 +49,96 @@ When it's done, it suggests next steps and keeps an undo button ready:
 
 ## What you need
 
-- Windows 10 or 11, 64-bit
-- Unreal Engine 5.9
-- Visual Studio 2022 with the C++ tools (MSVC 14.44), to build the plugin
-- Python 3.9 or newer on your PATH, with `pip install pillow websocket-client`
-- A paid plan or account for at least one of the AIs above
-- For free local 3D: [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 0.49.0 or newer with [PixelArtistry-Direct3D-V3-1.1](https://github.com/pixelartistry/PixelArtistry-Direct3D-V3-1.1) installed. See the [Direct3D setup notes](_reference/direct3d-comfyui-spec.md).
+Everyone needs these:
+
+| What | Details |
+|---|---|
+| Windows | 10 or 11, 64-bit |
+| Unreal Engine | 5.9, from the [Epic Games Launcher](https://www.unrealengine.com/download) |
+| Visual Studio 2022 | [Version 17.14](https://visualstudio.microsoft.com/vs/older-downloads/), fully updated, to build the plugin. In its installer, tick **Desktop development with C++** and **Game development with C++**. Under *Individual components*, also tick **Windows 11 SDK (10.0.26100)** and **.NET Framework 4.8 targeting pack**. |
+| Python | [3.9 or newer](https://www.python.org/downloads/windows/). Tick **Add python.exe to PATH** in its installer. |
+| An AI account | A paid plan for at least one: Google AI Ultra, Claude, ChatGPT or Grok |
+
+The 3D model makers are optional. See [Optional: 3D models](#optional-3d-models).
 
 ## Install
 
-Close Unreal first. Then, in PowerShell in this folder:
+**1. Get the files.** On this page, choose **Code > Download ZIP** and unzip it, or use Git:
 
 ```powershell
-.\scripts\build_plugin.ps1
+git clone https://github.com/sloppydev/slopydev-studio.git
 ```
+
+**2. Open PowerShell in that folder.** In File Explorer, open the folder that contains `README.md`, click the address bar, type `powershell` and press Enter.
+
+**3. Add the Python packages:**
 
 ```powershell
-.\scripts\install_to_engine.ps1
+python -m pip install pillow websocket-client
 ```
 
-The scripts find Unreal 5.9 by themselves. If they can't, add `-EngineDir "D:\Path\To\UE_5.9"` or set `INFHEART_UE_ENGINE_DIR`.
-
-To install it in one project only, use this instead of the second command:
+**4. Close Unreal, then build the plugin.** This takes a few minutes and ends with `SUCCESS!`:
 
 ```powershell
-.\scripts\install_to_project.ps1 -ProjectFile "D:\MyGame\MyGame.uproject"
+powershell -ExecutionPolicy Bypass -File .\scripts\build_plugin.ps1
 ```
 
-Open Unreal, open the **SLOPYDEV** tab, and sign in to your AI from the menu at the top.
+**5. Install it** for every Unreal 5.9 project:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_to_engine.ps1
+```
+
+Or in one project only:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_to_project.ps1 -ProjectFile "D:\MyGame\MyGame.uproject"
+```
+
+`-ExecutionPolicy Bypass` lets Windows run that one script. It doesn't change your PC's settings.
+
+**6. Open Unreal** and click **SLOPYDEV** in the toolbar, or choose **Window > SLOPYDEV Studio**. Then [connect your AI](#connect-your-ai).
+
+To update later, get the new files, close Unreal and repeat steps 4 and 5.
+
+## Connect your AI
+
+Click the status button at the top of the panel. Next to your AI, click **Install** or **Login**. A window opens that installs the official app if it's missing and starts the sign-in. When you're done, go back to the panel and click **Use**, or **Reconnect** if that AI is already active.
+
+| Your plan | App it uses | Installed for you? |
+|---|---|---|
+| Google AI Ultra | Antigravity CLI (`agy`) | Yes |
+| Claude Pro or Max | Claude Code | Yes |
+| ChatGPT Plus or Pro | Codex | Yes, but install [Node.js](https://nodejs.org/) first if you don't have Codex yet |
+| Grok | Grok Build | Yes |
+
+To test it, open an empty level and ask: *"Place a cube at the centre of the level."*
+
+## Optional: 3D models
+
+You can skip this. Without it, the agent can still build with simple shapes and the assets you already have.
+
+- **Direct3D on your own PC (free):** runs on your graphics card (only tested on NVIDIA). Needs [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 0.49.0 or newer, and the [PixelArtistry Direct3D pack](https://github.com/pixelartistry/PixelArtistry-Direct3D-V3-1.1#install-windows), installed with its own installer. Start ComfyUI before you make a model. The workflow files are already included here. A low-memory mode aims at 8 GB cards; most testing was on an RTX 4090.
+- **Direct3D on Google Colab:** uses your Colab compute units. Needs Ubuntu in WSL with Google's Colab tool: see [Running on Google Colab](_reference/direct3d-comfyui-spec.md#7-running-on-google-colab-blackwell).
+- **Tripo (paid):** sign in with your Tripo account, or add your key, from the same menu at the top of the panel.
+
+In the 3D Studio, **Health Check** tells you what is still missing. More detail: [Direct3D setup notes](_reference/direct3d-comfyui-spec.md).
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "running scripts is disabled on this system" | Use the full command with `powershell -ExecutionPolicy Bypass -File`, as shown above. |
+| "Unreal Engine 5.9 was not found" | Add `-EngineDir "D:\Path\To\UE_5.9"` to the command. It's the folder that contains `Engine`. |
+| The build can't find a compiler or Windows SDK | Update Visual Studio 2022 and check the four items under [What you need](#what-you-need). Unreal 5.9 refuses some older compiler versions. |
+| "Access to the path is denied" while installing | Close Unreal. If it still happens, open PowerShell as administrator, or install into one project instead. |
+| "Compiled plugin not found" | Build first (step 4) and check that it ended with `SUCCESS!`. |
+| No SLOPYDEV button in Unreal | Open **Edit > Plugins**, search for SLOPYDEV, tick it and restart Unreal. |
+| The AI menu says "Install CLI" after you installed it | Restart Unreal, so that it sees the new app. |
+| `npm` is not recognized (ChatGPT) | Install [Node.js](https://nodejs.org/), restart the Epic Games Launcher and Unreal, then click **Install** again. |
+| Direct3D is offline | Start ComfyUI. SLOPYDEV looks for it at `http://127.0.0.1:8188`. |
+
+Still stuck? [Open an issue](https://github.com/sloppydev/slopydev-studio/issues) with the last lines of the error. Remove any keys or private paths first.
 
 ## How much the agent may do
 
