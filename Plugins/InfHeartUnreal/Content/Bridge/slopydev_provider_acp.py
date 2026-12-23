@@ -31,6 +31,8 @@ import threading
 import time
 import uuid
 
+import slopydev_chat_links as chat_links
+
 try:
     import slopydev_error_log as _errlog
 except Exception:
@@ -437,6 +439,16 @@ class SlopyDevAcpAdapter:
             },
         })
 
+    def note_cli_session(self, cli_session_id: str) -> None:
+        """Keeps the agent's own chat id, and links it to this chat for a later Resume."""
+        if cli_session_id == self.cli_session_id:
+            return
+        self.cli_session_id = cli_session_id
+        try:
+            chat_links.remember(self.session_id, cli_session_id)
+        except OSError as exc:
+            print(f"Could not save the chat link: {exc}", file=sys.stderr)
+
     def handle_session_open(self, req_id, params, is_load: bool):
         if not self.binary:
             self.send_error(req_id, -32001, f"{self.provider} CLI executable was not found on this machine.")
@@ -451,9 +463,9 @@ class SlopyDevAcpAdapter:
 
         if is_load and params.get("sessionId"):
             self.session_id = params["sessionId"]
-            # Only reuse as native CLI session if it looks like a UUID
-            if len(self.session_id) >= 32:
-                self.cli_session_id = self.session_id
+            # Without a link, only reuse the id itself if it looks like a UUID
+            own_id = self.session_id if len(self.session_id) >= 32 else ""
+            self.cli_session_id = chat_links.find(self.session_id) or own_id
         else:
             self.session_id = str(uuid.uuid4())
             self.cli_session_id = ""
@@ -600,7 +612,7 @@ class SlopyDevAcpAdapter:
 
             etype = ev.get("type")
             if ev.get("session_id"):
-                self.cli_session_id = ev["session_id"]
+                self.note_cli_session(ev["session_id"])
 
             if etype == "system" and ev.get("subtype") == "init":
                 if ev.get("model"):
@@ -821,7 +833,7 @@ class SlopyDevAcpAdapter:
 
             etype = ev.get("type")
             if etype == "thread.started" and ev.get("thread_id"):
-                self.cli_session_id = ev["thread_id"]
+                self.note_cli_session(ev["thread_id"])
 
             elif etype in ("item.started", "item.updated", "item.completed"):
                 item = ev.get("item") or {}
