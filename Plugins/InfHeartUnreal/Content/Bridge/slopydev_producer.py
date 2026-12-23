@@ -1,0 +1,393 @@
+"""The Producer: runs a whole game job from one wish. It plans, has a builder work, has the Critic play every step,
+keeps each version that passed, and goes back when the game gets worse. It runs beside Unreal, so it survives a crash.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+import threading
+import time
+from typing import Any, Dict, List, Tuple
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slopydev_acp_client as acp  # noqa: E402
+import slopydev_editor as editor_tools  # noqa: E402
+import slopydev_playbook as playbook  # noqa: E402
+import slopydev_playtest_server as server  # noqa: E402
+import slopydev_playtest_store as store  # noqa: E402
+import slopydev_producer_rules as rules  # noqa: E402
+import slopydev_snapshots as snapshots  # noqa: E402
+
+Json = Dict[str, Any]
+START_TIMEOUT_S = 180
+TURN_TIMEOUT_S = 3 * 3600
+SILENCE_S = 45 * 60
+PLAN_TRIES = 3
+TASK_MINUTES, FULL_MINUTES = 12, 40
+TEST_GRACE_S = 15 * 60
+LIMIT_WAIT_S = 30 * 60
+MAX_FAILURES_IN_A_ROW = 4
+WAIT_S = 5.0
+REBUILT = "Since the builder's notes, the Producer has built all code normally and restarted Unreal: the modules on disk are up to date."
+LIMIT_WORDS = ("limit", "quota", "overloaded", "429", "529", "resets")
+
+
+class Stop(RuntimeError):
+    """The work ends here. The message is for the user."""
+
+
+class Producer:
+    def __init__(self, folder: pathlib.Path, editor: editor_tools.Editor, saved: snapshots.Snapshots) -> None:
+        self.folder, self.editor, self.saved = folder, editor, saved
+        self.project = saved.project
+        self.state: Json = store.read_json(folder / "state.json", {})
+        self.deadline = float(self.state["deadline"])
+        self.agent: Any = None
+        editor.is_stopped = self.is_stopped
+
+    # ---- State ----
+    def keep(self, **changes: Any) -> None:
+        self.state = {**self.state, **changes, "updated": store.now_iso()}
+        store.write_json(self.folder / "state.json", self.state)
+
+    def log(self, what: str, **more: Any) -> None:
+        with (self.folder / "log.jsonl").open("a", encoding="utf-8") as out:
+            out.write(json.dumps({"at": store.now_iso(), "what": what, **more}, ensure_ascii=False) + "\n")
+
+    def is_stopped(self) -> bool:
+        return (self.folder / "stop").exists()
+
+    def check_limits(self) -> None:
+        if self.is_stopped():
+            raise Stop("Stopped by the user.")
+        if time.time() > self.deadline:
+            raise Stop("The time is up.")
+
+    def pause(self, seconds: float) -> None:
+        until = min(time.time() + seconds, self.deadline)
+        while time.time() < until:
+            self.check_limits()
+            time.sleep(WAIT_S)
+        self.check_limits()
+
+    def watch_for_stop(self) -> None:
+        """A turn can take an hour, and a stop should not."""
+        while not self.is_stopped():
+            time.sleep(1.0)
+        if self.agent:
+            self.agent.close()
+
+    # ---- The builder ----
+    def open_builder(self, session: str = "") -> str:
+        self.close_builder()
+        self.agent = acp.Agent(
+            [sys.executable, "-u", str(HERE / "slopydev_provider_acp.py"), "--provider", self.state["builder"]], self.project,
+            lambda entry: self.log("builder", **{f"b_{k}": v for k, v in entry.items()}), self.folder / "builder_errors.txt", lambda _: False, "The builder")
+        self.agent.request("initialize", {"protocolVersion": 1, "clientCapabilities": {}}, START_TIMEOUT_S)
+        params = {"cwd": str(self.project), "mcpServers": [{"name": "unreal-mcp", "type": "http", "url": self.editor.url}]}
+        reply = self.agent.request("session/load" if session else "session/new", {**params, **({"sessionId": session} if session else {})}, START_TIMEOUT_S)
+        session = session or reply["sessionId"]
+        for option, value in (("model", self.state["model"]), ("thought_level", self.state["effort"]), ("mode", "auto")):
+            if value:
+                self.agent.request("session/set_config_option", {"sessionId": session, "configId": option, "value": value}, START_TIMEOUT_S)
+        return session
+
+    def close_builder(self) -> None:
+        agent, self.agent = self.agent, None
+        if agent:
+            agent.close()
+
+    def turn(self, words: str, session: str = "") -> str:
+        """One builder turn, repeated after a usage limit or a lost connection. Returns the session."""
+        failures = 0
+        while True:
+            self.check_limits()
+            try:
+                session = self.open_builder(session)
+                left = min(TURN_TIMEOUT_S, max(60.0, self.deadline - time.time()))
+                self.agent.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": words}]}, left, SILENCE_S)
+                self.agent.flush_speech()
+                self.keep(last_words=self.agent.said[-2500:])
+                return session
+            except (acp.AgentError, OSError) as exc:
+                self.check_limits()
+                failures += 1
+                self.log("builder_failed", error=str(exc)[:500])
+                if failures >= MAX_FAILURES_IN_A_ROW and not self.is_limit(exc):
+                    raise Stop(f"The builder failed {failures} times in a row: {exc}") from exc
+                if self.is_limit(exc):
+                    self.keep(doing="Waiting for the builder's usage limit to end.")
+                self.pause(LIMIT_WAIT_S if self.is_limit(exc) else 30)
+            finally:
+                self.close_builder()
+
+    @staticmethod
+    def is_limit(exc: Exception) -> bool:
+        return any(word in str(exc).lower() for word in LIMIT_WORDS)
+
+    # ---- Planning ----
+    def plan(self) -> None:
+        path = self.project / ".infheart" / "plan.json"
+        if path.exists():
+            os.replace(path, self.folder / f"plan_before_{int(time.time())}.json")
+        hours = (self.deadline - time.time()) / 3600
+        words = "\n\n".join([
+            (HERE / "producer" / "PLAN.md").read_text(encoding="utf-8"),
+            f"## What the user wants\n{self.state['wish']}", f"## Time\nAbout {hours:.1f} hours for everything.",
+            f"## Genres to choose from\n{', '.join(playbook.genres())}\n\n## Feelings to choose from\n{', '.join(playbook.feelings())}",
+            "## Design targets that hold for every game\n" + (playbook.FOLDER / "CORE.md").read_text(encoding="utf-8"),
+        ])
+        session = ""
+        for _ in range(PLAN_TRIES):
+            session = self.turn(words, session)
+            made = store.read_json(path, None)
+            problem = rules.plan_problem(made)
+            if not problem:
+                playbook.save_direction(self.project, made["direction"])
+                self.keep(title=str(made.get("title", "")), pitch=str(made.get("pitch", "")), tasks=rules.new_tasks(made))
+                self.log("planned", tasks=len(made["tasks"]))
+                return
+            words = f"The plan in .infheart/plan.json cannot be used: {problem} Write the file again."
+        raise Stop("No usable plan was made. Nothing in the game was changed.")
+
+    # ---- Testing ----
+    def save_all(self) -> str:
+        """Returns what is in the way of a test, in words for the builder."""
+        note = self.editor.ensure_up()
+        left = self.editor.save()
+        if left:
+            return f"{note} These could not be saved. Save them in a real folder: {', '.join(left[:10])}".strip()
+        if "does not build" in note:
+            return note
+        if not self.editor.has_unbuilt_code():
+            return ""
+        self.keep(doing="Building the code and restarting Unreal, so that the Critic plays what the user will get")
+        self.editor.close()
+        problem = self.editor.start()
+        self.log("rebuilt", problem=problem[:1000])
+        if not problem:
+            self.keep(last_words=f"{REBUILT}\n{self.state.get('last_words', '')}")
+        return problem
+
+    def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> Json:
+        """A report of the Critic, or nothing when it could not play."""
+        self.check_limits()
+        answer = self.editor.critic("request_playtest", {"what_changed": what_changed[:3000], "should_do": should_do, "focus": focus, "minutes": minutes})
+        if "folder" not in answer:
+            self.log("test_refused", answer=answer)
+            return {}
+        run = store.Run(pathlib.Path(answer["folder"]))
+        until = time.time() + minutes * 60 + TEST_GRACE_S
+        while run.status.get("state") not in store.FINAL_STATES:
+            if self.is_stopped() or time.time() > until:
+                self.editor.critic("stop_playtest", {})
+                self.check_limits()
+                return {}
+            time.sleep(WAIT_S)
+        report = store.read_json(run.folder / "report.json", {}) if run.status.get("state") == "done" else {}
+        self.log("tested", run=run.run_id, state=run.status.get("state"), verdict=report.get("verdict"), score=rules.score(report))
+        return report
+
+    # ---- One task ----
+    def words_for(self, task: Json, feedback: str) -> str:
+        if feedback:
+            return f"The task is not done yet. Keep the same rules.\n\n{feedback}"
+        done = [t["title"] for t in self.state["tasks"] if t["state"] == "done"]
+        return "\n\n".join([
+            (HERE / "producer" / "BUILD.md").read_text(encoding="utf-8"),
+            f"## The game\n{self.state.get('title')}: {self.state.get('pitch')}\nThe user's own words: {self.state['wish']}",
+            f"## Your task\n{task['title']}\nWhy: {task['why']}\nIt is done when the Critic confirms each of these:\n" + "\n".join(f"- {d}" for d in task["done_when"]),
+            "## Already done, and must keep working\n" + ("\n".join(f"- {d}" for d in done) or "- Nothing yet."),
+            "## Design targets of this game\n" + playbook.for_project(self.project),
+        ])
+
+    def note(self, task: Json, **changes: Any) -> None:
+        self.keep(tasks=rules.updated(self.state["tasks"], task["id"], **changes))
+
+    def work_on(self, task: Json) -> None:
+        """Builds, tests and judges until the task is confirmed. What a stop needs to go on is kept after each step."""
+        feedback, session, was_worse = task.get("feedback", ""), task.get("session", ""), task.get("was_worse", False)
+        is_built = task.get("is_built", False)
+        for attempt in range(task["attempts"] + 1, rules.MAX_ATTEMPTS + 1):
+            self.keep(doing=f"Building: {task['title']} (attempt {attempt})")
+            self.editor.ensure_up()
+            if not is_built:
+                self.keep(has_unconfirmed_work=True)
+                session = self.turn(self.words_for(task, feedback), session)
+                self.note(task, session=session, is_built=True)
+            is_built, blocked = False, self.save_all()
+            if blocked:
+                feedback = blocked
+                self.note(task, attempts=attempt, feedback=feedback, is_built=False)
+                continue
+            verdict, report = self.examine(task)
+            self.note(task, attempts=attempt, is_built=False)
+            if verdict.is_passed or rules.is_enough(task, verdict):
+                self.accept(task, report, "done", verdict.untested)
+                return
+            feedback = self.feedback(verdict, report)
+            if verdict.is_worse and was_worse:
+                self.go_back()
+                was_worse, session = False, ""
+                feedback = self.words_for(task, "") + f"\n\n## This was tried and made the game worse, so it was undone. Take another way\n{feedback}"
+            else:
+                was_worse = verdict.is_worse
+            self.note(task, feedback=feedback, session=session, was_worse=was_worse)
+        self.give_up(task, was_worse, feedback)
+
+    def examine(self, task: Json) -> Tuple[rules.Judgement, Json]:
+        """The Critic's judgement. What it did not get to is tested once more before anyone builds again."""
+        self.keep(doing=f"The Critic is playing: {task['title']}")
+        report = self.play_until_reported(f"Task: {task['title']}.", task["done_when"], task["title"], TASK_MINUTES)
+        verdict = rules.judge(task, report, self.state["best"])
+        if verdict.untested and not verdict.reasons:
+            self.keep(doing=f"The Critic is testing what it did not get to: {task['title']}")
+            report = rules.together(report, self.play_until_reported(
+                f"Task: {task['title']}.", task["done_when"], "Only these, first of all: " + " | ".join(verdict.untested), TASK_MINUTES))
+            verdict = rules.judge(task, report, self.state["best"])
+        self.log("judged", task=task["id"], passed=verdict.is_passed, worse=verdict.is_worse, reasons=verdict.reasons, untested=verdict.untested)
+        return verdict, report
+
+    def play_until_reported(self, what: str, should_do: List[str], focus: str, minutes: int) -> Json:
+        for _ in range(MAX_FAILURES_IN_A_ROW):
+            self.editor.ensure_up()
+            self.editor.save()  # also ends a game that something left running
+            report = self.test(f"{what} {self.state.get('last_words', '')}", should_do, focus, minutes)
+            if report:
+                return report
+            self.pause(60)
+        raise Stop("The Critic could not play the game several times in a row, so nothing can be confirmed. See the newest playtest folder.")
+
+    @staticmethod
+    def feedback(verdict: rules.Judgement, report: Json) -> str:
+        findings = [f"- [{f.get('severity')}] {f.get('title')}: {f.get('actual', '')} Likely cause: {f.get('likely_cause', '')} Suggested: {f.get('recommended_fix', '')}"
+                    for f in report.get("findings") or [] if f.get("severity") in ("blocker", "major")]
+        return ("## Not accepted because\n" + "\n".join(f"- {r}" for r in [*verdict.reasons, *(f"Could not be confirmed: {u}" for u in verdict.untested)]) + "\n\n## What the Critic found\n" + "\n".join(findings)
+                + f"\n\nScreenshots and measurements: {report.get('folder')}\nIf a finding is wrong, prove it in the running game and say so.")
+
+    def accept(self, task: Json, report: Json, state: str, unconfirmed: List[str]) -> None:
+        name = self.saved.take(f"{state}: {task['title']}")
+        best = {**rules.measure(report), "snapshot": name}
+        self.keep(best=best, has_unconfirmed_work=False, tasks=rules.updated(self.state["tasks"], task["id"], state=state, version=name, unconfirmed=unconfirmed),
+                  scores=[*self.state["scores"], best["score"]])
+        self.log("version_saved", name=name, task=task["id"], score=best["score"])
+
+    def give_up(self, task: Json, was_worse: bool, why: str) -> None:
+        """Three tries are enough. The rest of the game should not wait for one task."""
+        if was_worse:
+            self.go_back()
+        self.keep(tasks=rules.updated(self.state["tasks"], task["id"], state="open", open_because=why[:3000]))
+        self.log("given_up", task=task["id"])
+
+    def go_back(self, name: str = "") -> None:
+        name = name or self.state["best"].get("snapshot") or self.state["first_version"]
+        self.keep(doing=f"Going back to version {name}")
+        self.editor.ensure_up()
+        if self.editor.save():
+            raise Stop("The last good version could not be brought back, because Unreal has work that cannot be saved.")
+        self.editor.close()
+        change = self.saved.restore(name)
+        self.log("went_back", name=name, restored=len(change.restored), set_aside=len(change.set_aside))
+        self.keep(has_unconfirmed_work=False)
+        problem = self.editor.start()
+        if problem:
+            raise Stop(f"Version {name} is back, but {problem}")
+
+    # ---- The whole job ----
+    def begin(self) -> None:
+        self.editor.ensure_up()
+        left = self.editor.save()
+        if left:
+            raise Stop(f"Save these in Unreal first: {', '.join(left[:10])}")
+        self.keep(doing="Saving the version from before the work")
+        root = store.playtests_dir(str(self.project))
+        reports = [r for r in (store.read_json(root / n / "report.json", {}) for n in store.list_runs(root)[:5]) if rules.score(r)]
+        first = self.saved.take("before the Producer")
+        self.keep(first_version=first, best={**rules.measure(reports[0]), "snapshot": first} if reports else {},
+                  scores=[rules.score(reports[0])] if reports else [])
+
+    def finish_tasks(self) -> None:
+        while task := rules.next_task(self.state["tasks"]):
+            self.check_limits()
+            self.work_on(task)
+
+    def polish(self) -> None:
+        """Plays the whole game, and improves it for as long as that helps."""
+        full: List[float] = []
+        while True:
+            self.keep(doing="The Critic is playing the whole game")
+            report = self.play_until_reported(
+                f"The planned work is finished. The user's wish: {self.state['wish'][:1500]}", [],
+                "The whole game from start to end, then your ideas for what would lift it", FULL_MINUTES)
+            full.append(rules.score(report))
+            self.keep(verdict=report.get("verdict"), full_scores=full, last_report=report.get("folder"))
+            repairs = rules.polish_tasks(report, len(full))
+            ideas = rules.idea_tasks(report, len(full), self.state["tasks"], rules.IDEAS_PER_ROUND)
+            tasks = [*repairs[:rules.POLISH_PER_ROUND - len(ideas)], *ideas]
+            if not tasks or not rules.should_polish(full, len(full) - 1):
+                return
+            self.keep(tasks=[*self.state["tasks"], *tasks])
+            self.finish_tasks()
+
+    def run(self) -> None:
+        threading.Thread(target=self.watch_for_stop, daemon=True).start()
+        if not self.state.get("first_version"):
+            self.begin()
+        if not self.state.get("tasks"):
+            self.keep(doing="Planning")
+            self.plan()
+        self.finish_tasks()
+        self.polish()
+
+    def report(self, ending: str) -> None:
+        marks = {"done": "Done", "open": "Not solved", "todo": "Not started"}
+        lines = [f"# {self.state.get('title') or 'Your game'}", "", str(self.state.get("pitch", "")), "", f"**How it ended:** {ending}",
+                 f"**The Critic's last verdict on the whole game:** {self.state.get('verdict') or 'not played in full'}",
+                 f"**Scores over time:** {', '.join(str(s) for s in [*self.state['scores'], *self.state.get('full_scores', [])]) or 'none'}", "", "## Tasks", ""]
+        if self.state.get("has_unconfirmed_work"):
+            good = self.state["best"].get("snapshot") or self.state.get("first_version")
+            lines[-2:-2] = [f"**Careful:** the project now holds work that the Critic has not confirmed. The last good version is {good}.", ""]
+        for task in self.state.get("tasks") or []:
+            lines.append(f"- **{marks[task['state']]}**: {task['title']}" + (f" (version {task['version']})" if task.get("version") else ""))
+            lines += [f"  - Not confirmed by the Critic: {line}" for line in task.get("unconfirmed") or []]
+        lines += ["", "## Versions you can go back to", "", "Ask the agent in SLOPYDEV to go back to one. The present state is saved first.", "", *(f"- {n}: {self.saved.load(n)['label']}" for n in self.saved.names())]
+        (self.folder / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    for name in ("--folder", "--uproject", "--engine", "--url"):
+        parser.add_argument(name, required=True)
+    parser.add_argument("--go-back", default="", help="only bring this saved version back")
+    args = parser.parse_args()
+    folder, uproject = pathlib.Path(args.folder), pathlib.Path(args.uproject)
+    editor = editor_tools.Editor(pathlib.Path(args.engine), uproject, args.url, lambda: False)
+    producer = Producer(folder, editor, snapshots.Snapshots(uproject.parent))
+    producer.keep(state="running", pid=os.getpid())
+    state, ending = "done", "All planned work is finished."
+    try:
+        if args.go_back:
+            producer.go_back(args.go_back)
+            state, ending = "stopped", f"The project is back at version {args.go_back}."
+        else:
+            producer.run()
+    except Stop as exc:
+        state, ending = "stopped", str(exc)
+    except (editor_tools.EditorError, snapshots.SnapshotError, server.ToolError, acp.AgentError, OSError) as exc:
+        state, ending = "failed", str(exc)
+    except Exception as exc:  # the user comes back to an explanation, whatever went wrong
+        state, ending = "failed", f"The Producer has a fault: {type(exc).__name__}: {exc}"
+        raise
+    finally:
+        producer.close_builder()
+        producer.keep(state=state, doing="", ending=ending)
+        producer.report(ending)
+
+
+if __name__ == "__main__":
+    main()

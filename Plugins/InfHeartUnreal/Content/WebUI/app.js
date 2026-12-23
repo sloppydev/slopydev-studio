@@ -7,6 +7,10 @@
   const SAVED_TEXT_CHARS = 20000;
   const FREE_ASSET_PROMPT = 'Find free Fab assets that fit my game. First look at the open level and the project content to work out the genre, period, art style and what is missing or still a placeholder. Then follow the FREE ASSET RULE for the 3 to 5 things that would improve the game most: search my own Fab library first, then the free catalog for what is still missing, show me the best picks with links and ask which ones to install.';
 
+  const PLAYTEST_PROMPT = 'Have the Critic playtest this game. Save everything first, then follow the PLAYTEST RULE: request the playtest, wait for the report, fix every blocker and major in the order it gives, save, and request a retest until the verdict is pass. At the end, show me the scores, what was fixed and what is still open.';
+  const PRODUCE_PROMPT = 'Hand this game to the Producer, which builds, tests and improves it alone while I am away. First look at the open project. Then ask me in one message at most 4 short questions, each with your own suggested answer: what the game should become, which feeling matters most, which games it should feel like, and how many hours it may work. Wait for my answers. Then use call_tool with toolset "slopydev_producer_toolset.Producer", tool "start_producer", with my wish in my own words together with my answers, and the hours. After that tell me it is working and end your turn: change nothing in Unreal, because its own builder works there. Later "producer_status" tells how it goes, "stop_producer" stops it and "resume_producer" goes on.';
+  const UNTESTED_TURNS_ALLOWED = 3; // building turns in a row before the Critic becomes the next step
+
   const GUIDED_STUDIO_PROTOCOL = [
     '',
     '[VISUAL & ORDERLY BUILD GUIDANCE PROTOCOL]',
@@ -40,7 +44,17 @@
     '4. People have adult human proportions, about 7 to 8 heads tall, unless the art style says otherwise.',
     '5. A person or creature that moves needs a skeletal mesh with idle, move and, where used, attack and death animations. A static mesh that slides around is not finished. For a new two-legged body, run two lines in Unreal Python, the import first and the call last so that its report comes back: import slopydev_characters as sc, then sc.make_character("<static mesh path>", "SK_Name", height=180). It puts the body on the mannequin skeleton, so the animations in /Game/Characters/Mannequins/Anims play on it. sc.ensure_mannequin() adds the mannequin and those animations to a project that lacks them. If a joint lands wrong, delete the result and run it again with joints={"hand_l": (x, y, z)} in centimeters. Animals and other shapes need their own skeleton.',
     '6. Before you say it is done, capture it with CaptureActorMultiAngle and look at the face, hands, feet, back and outline. Look at a walk and a raised arm too, not only the standing pose. Fix what looks wrong, or say plainly what still does.',
-    '7. If the 3D tool is offline or out of credits, say so and offer to wait. Do not quietly swap in shapes.'
+    '7. If the 3D tool is offline or out of credits, say so and offer to wait. Do not quietly swap in shapes.',
+    '',
+    '[PLAYTEST RULE]',
+    'The Critic is a separate game tester, run by a Google model. It plays the real game with real keys and judges mechanics, feel, level, pacing, story and direction. Your work on a game must be tested by it. Your own check in PIE does not replace it.',
+    '1. Call it by yourself, without asking, whenever a playable step is finished (a mechanic, enemy, level part, quest or menu) and always before you call a game, level or feature done. Skip it only for work a player cannot notice, and when there is nothing playable yet.',
+    '2. First compile, stop PIE and save everything. Then use call_tool with toolset "slopydev_playtest_toolset.PlaytestCritic", tool "request_playtest", arguments like {"what_changed": "Added the dodge and two guards at the gate", "should_do": ["Dodge plays a full roll and avoids damage", "Light attack has recovery and cannot be spammed", "Guards flinch when hit and fall when they die"], "focus": "Is the dodge fair and readable?", "minutes": 15}. In should_do, list everything the user asked for and everything you built, one checkable promise each. The Critic goes down this list and also says where something works but in a lazy, stiff or lifeless way. Use about 8 minutes for one mechanic and 20 to 30 for a whole level.',
+    '3. Say what changed honestly, also what you know is missing. Never tell it which verdict you want.',
+    '4. Then call "wait_for_playtest" with the run_id, again and again, until the state is done or failed. Change nothing in the editor meanwhile: the game is running there.',
+    '5. The report may also hold ideas: what is missing that would lift the game. Show the best three to the user as next steps. Fix every blocker and major in fix_order and every checklist item called lazy, broken or missing, at the cause and not at the symptom. Look at the screenshots in the report folder. If you think that a finding is wrong, prove it in the game and say so. Do minor and polish items when they are quick, and list the rest.',
+    '6. Save and request a retest, naming each fix in what_changed. Repeat until the verdict is pass. If three rounds in a row are not enough, stop and show the user what is still open.',
+    '7. Give the user the verdict, the scores, what you fixed and what is open. Never call untested work finished. If the Critic cannot run, say so and why.'
   ].join('\n');
 
   // --- InfHeartOS All-in-One Director + 8 Unreal Engine 5.9 Specialist Roles ---
@@ -220,7 +234,10 @@
     { slash: '/lumen', label: 'Lumen Lighting Pass', desc: 'Balance sun, skylight, fog & exposure with Before/After capture', prompt: 'Inspect current lighting and PostProcess volumes, tune DirectionalLight/SkyAtmosphere/SkyLight/ExponentialHeightFog/Exposure for cinematic balanced Lumen GI, and verify with InfHeartUnrealEditor.InfHeartCaptureToolset.CaptureActiveViewportClean.' },
     { slash: '/organize', label: 'Organize World Outliner', desc: 'Sort actors into clean folders in a single Undo step', prompt: 'Scan all actors in the current level and organize them into clean World Outliner folders (Architecture, Props, Lighting, Gameplay, VFX, Cameras) in one single-undo InfHeartUnrealEditor.InfHeartBatchEditToolset.ApplyBatchSceneChanges call.' },
     { slash: '/perf', label: 'Performance Profile', desc: 'Inspect CPU/GPU timings, draw calls & shader status', prompt: 'Run PerfToolset stats/frame timings and InfHeartUnrealEditor.InfHeartDiagnosticsToolset.GetEditorDiagnostics to identify top CPU/GPU/memory or draw-call bottlenecks with concrete optimization recommendations.' },
-    { slash: '/fab', label: 'Find Free Assets', desc: 'Search your Fab library, then Fab\'s free models, animations, effects & sounds, for what fits this game', prompt: FREE_ASSET_PROMPT }
+    { slash: '/fab', label: 'Find Free Assets', desc: 'Search your Fab library, then Fab\'s free models, animations, effects & sounds, for what fits this game', prompt: FREE_ASSET_PROMPT },
+    { slash: '/critic', label: 'Send In the Critic', desc: 'A Google game tester plays your game, finds bugs with proof & recommends fixes. The agent then fixes them', prompt: PLAYTEST_PROMPT },
+    { slash: '/produce', label: 'Hand It to the Producer', desc: 'Say what you want & walk away. It plans, builds, has the Critic play every step, keeps good versions & undoes bad ones', prompt: PRODUCE_PROMPT },
+    { slash: '/producer', label: 'How Is the Producer Doing?', desc: 'Shows its tasks, scores and what it is doing now', prompt: 'Call call_tool with toolset "slopydev_producer_toolset.Producer", tool "producer_status", arguments {}. Tell me in a few plain lines what is done, what it is doing now, how the scores went and what is not solved. Change nothing.' }
   ];
 
   // --- Executive Empty-State Starter Cards ---
@@ -256,10 +273,16 @@
       action: () => sendPrompt(FREE_ASSET_PROMPT)
     },
     {
-      title: 'Playtest Autopilot',
-      sub: 'Boot PIE, test gameplay inputs, capture frames & verify zero runtime errors',
+      title: 'Build It While I Am Away',
+      sub: 'The Producer plans, builds and tests for hours, keeps what is good, undoes what is not, and only accepts what the Critic confirmed',
+      icon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>',
+      action: () => sendPrompt(PRODUCE_PROMPT)
+    },
+    {
+      title: 'Playtest by the Critic',
+      sub: 'A Google game tester plays your game, finds bugs with screenshots & logs, and the agent fixes them',
       icon: '<polygon points="5 3 19 12 5 21 5 3"></polygon>',
-      action: () => launchWizard(WIZARDS[4])
+      action: () => sendPrompt(PLAYTEST_PROMPT)
     },
     {
       title: 'Mesh Cleanup & Auto-LODs',
@@ -375,6 +398,9 @@
     currentTurnToolsUsed: [],
     currentTurnChangedFiles: new Set(),
     currentTurnUeMutations: [],
+    currentTurnWasPlaytested: false,
+    untestedTurns: 0,
+    shownPlaytests: new Set(),
     previewedLocalPaths: new Set(),
     pendingQuestionFromTool: null,
     toolEntries: new Map(),
@@ -1113,6 +1139,84 @@
     }).join('');
   }
 
+  // Untested work does not pile up: after a few building turns the Critic is the recommended step, so Auto-Next runs it too.
+  function addPlaytestStep(data, untestedTurns) {
+    if (untestedTurns < UNTESTED_TURNS_ALLOWED) return data;
+    const others = ((data && data.next_steps) || []).map(step => ({ ...step, recommended: false }));
+    const critic = {
+      title: 'Have the Critic Playtest This',
+      why: `${untestedTurns} building turns have not been tested yet. A Google game tester plays the game and reports what to fix.`,
+      prompt: PLAYTEST_PROMPT,
+      recommended: true
+    };
+    return { ...(data || {}), next_steps: [critic, ...others] };
+  }
+
+  // The report comes back as text, sometimes wrapped as { returnValue: "<json>" }.
+  function readPlaytestReport(outText) {
+    let value = String(outText || '');
+    for (let depth = 0; depth < 3 && typeof value === 'string'; depth += 1) {
+      try { value = JSON.parse(value); } catch (_) { return null; }
+      if (value && value.returnValue !== undefined) value = value.returnValue;
+    }
+    return value && value.run_id && value.verdict && Array.isArray(value.findings) ? value : null;
+  }
+
+  function playtestReportHtml(report) {
+    const summary = report.summary || {};
+    const scores = Object.entries(summary.scores || {}).map(([area, n]) => `${escapeHtml(area.replace(/_/g, ' '))} ${escapeHtml(String(n))}/10`).join(' · ');
+    const verdict = { pass: 'Passed', needs_work: 'Needs work', fail: 'Failed' }[report.verdict] || report.verdict;
+    const checkNames = { works: 'Works', lazy: 'Works, but lazy', broken: 'Broken', missing: 'Missing', not_tested: 'Not tested', dropped: 'Dropped' };
+    const checks = (summary.checklist || []).map(c =>
+      `<div class="ns-why"><span class="ns-tag">${escapeHtml(checkNames[c.status] || c.status)}</span> ${escapeHtml(c.item)}: ${escapeHtml(c.why)}</div>`).join('');
+    const rows = report.findings.map(f => `
+      <details class="ns-item" style="display:block"><summary><span class="ns-tag">${escapeHtml(f.severity)}</span> ${escapeHtml(f.title)}</summary>
+        <div class="ns-why">${escapeHtml(f.actual || '')}</div>
+        <div class="ns-why"><strong>Fix:</strong> ${escapeHtml(f.recommended_fix || '')}</div>
+        <div class="media-strip" data-shots="${escapeHtml((f.screenshots || []).join(','))}"></div>
+      </details>`).join('');
+    return `
+      <div class="ns-top"><span class="ns-kicker">Critic: ${escapeHtml(verdict)}</span><span class="ns-track">${report.findings.length} findings</span></div>
+      ${report.error ? `<div class="ns-why">The test broke off: ${escapeHtml(report.error)}</div>` : ''}
+      ${summary.direction ? `<div class="ns-why">${escapeHtml(summary.direction)}</div>` : ''}
+      ${scores ? `<div class="ns-why">${scores}</div>` : ''}
+      ${checks}
+      ${(summary.ideas || []).map(i => `<div class="ns-why"><span class="ns-tag">Idea · ${escapeHtml(String(i.area || '').replace(/_/g, ' '))}</span> <b>${escapeHtml(i.title)}</b>: ${escapeHtml(i.how)}</div>`).join('')}
+      <div class="ns-grid">${rows}</div>
+      <div class="ns-why">Full report, logs and screenshots: ${escapeHtml(report.folder || '')}</div>`;
+  }
+
+  async function loadPlaytestShots(strip, folder) {
+    const numbers = strip.dataset.shots.split(',').filter(Boolean);
+    strip.dataset.shots = '';
+    for (const number of numbers) {
+      const base = `${folder}/screenshots/${number.padStart(3, '0')}`;
+      const url = (await ue().readlocalimagedataurl(`${base}.jpg`)) || (await ue().readlocalimagedataurl(`${base}.png`));
+      if (!url || !url.startsWith('data:image/')) continue;
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = `Playtest screenshot ${number}`;
+      img.style.maxWidth = '240px';
+      img.onclick = () => openLightbox(url, img.alt);
+      strip.appendChild(img);
+    }
+  }
+
+  function showPlaytestReport(card, report) {
+    if (!report || !card) return;
+    state.currentTurnWasPlaytested = !report.error;
+    if (state.shownPlaytests.has(report.run_id)) return;
+    state.shownPlaytests.add(report.run_id);
+    const box = document.createElement('div');
+    box.className = 'next-steps-card playtest-report';
+    box.innerHTML = playtestReportHtml(report);
+    box.querySelectorAll('details').forEach(row => row.addEventListener('toggle', () => {
+      if (row.open && ue()) loadPlaytestShots(row.querySelector('.media-strip'), report.folder);
+    }));
+    card.querySelector('.visual-slot').before(box);
+    scrollTranscript();
+  }
+
   function renderNextStepsCard(card, data) {
     if (!card || !data || !Array.isArray(data.next_steps) || data.next_steps.length === 0) return;
     const slot = card.querySelector('.next-steps-slot');
@@ -1284,7 +1388,7 @@
     }
 
     // 2. Otherwise pick top Recommended Next Step -> auto-continue building!
-    const nsCard = card.querySelector('.next-steps-card');
+    const nsCard = card.querySelector('.next-steps-slot .next-steps-card');
     if (nsCard) {
       const recItem = nsCard.querySelector('.ns-item.recommended') || nsCard.querySelector('.ns-item');
       if (recItem) {
@@ -1438,6 +1542,7 @@
       state.currentTurnToolsUsed = [];
       state.currentTurnChangedFiles = new Set();
       state.currentTurnUeMutations = [];
+      state.currentTurnWasPlaytested = false;
       state.previewedLocalPaths = new Set();
       state.pendingQuestionFromTool = null;
       state.toolEntries.clear();
@@ -1786,7 +1891,7 @@
     }
 
     // 2. Otherwise pick top Recommended Next Step -> auto-continue building!
-    const nsCard = card.querySelector('.next-steps-card');
+    const nsCard = card.querySelector('.next-steps-slot .next-steps-card');
     if (nsCard) {
       const recItem = nsCard.querySelector('.ns-item.recommended') || nsCard.querySelector('.ns-item');
       if (recItem) {
@@ -3917,6 +4022,8 @@
       } catch (_) {}
     }
     renderTurnManifest(finishedCard, changedFiles, ueMutations, undoDelta);
+    const hasBuilt = hadVisualWork || changedFiles.size > 0 || undoDelta > 0;
+    state.untestedTurns = state.currentTurnWasPlaytested ? 0 : state.untestedTurns + (hasBuilt ? 1 : 0);
 
     if ($('chkLivePreview').checked && ue() && (hadVisualWork || mediaCount === 0 || undoDelta > 0)) {
       try {
@@ -3948,7 +4055,7 @@
     }
 
     if (!hasChoice) {
-      const stepsObj = nextStepsData || synthesizeFallbackNextSteps(cleanMarkdown, toolsUsed);
+      const stepsObj = addPlaytestStep(nextStepsData || synthesizeFallbackNextSteps(cleanMarkdown, toolsUsed), state.untestedTurns);
       if (stepsObj) renderNextStepsCard(finishedCard, stepsObj);
     }
 
@@ -4135,6 +4242,7 @@
           outText = typeof u.rawOutput === 'string' ? u.rawOutput : JSON.stringify(u.rawOutput, null, 2);
         }
         upsertToolCard(u.toolCallId, u.title, u.status, u.rawInput, outText ? outText.slice(0, 3500) : '', u.kind);
+        if (outText.includes('verdict') && outText.includes('findings')) showPlaytestReport(card, readPlaytestReport(outText));
       } else if (ut === 'plan' && Array.isArray(u.entries)) {
         updatePlanBar(u.entries);
       } else if (ut === 'config_option_update' && Array.isArray(u.configOptions)) {

@@ -23,6 +23,9 @@ You use the AI plans you already pay for. SLOPYDEV runs the official command-lin
   - **Tripo:** paid cloud service with your own Tripo account.
 - **Smart free 3D:** a switch that makes agents reuse what you have, build simple shapes themselves, and use Direct3D only for detailed models. It never spends Tripo credits.
 - **Import included:** materials, LODs and collision are set up for you.
+- **The Critic:** a game tester of its own, run by a Google model. It plays your game with real key presses, measures the animations frame by frame, tries to break and spam everything, and goes down a checklist of what the game should do. It also recommends what is missing, such as a sprint that feels fast, a parry, camera moves, a better interface or story moments. Agents call it by themselves and must fix what it finds. Type `/critic` to call it yourself. Reports, screenshots and logs are in `Saved/InfHeartUnreal/Playtests`. Put your own wishes for it in `.infheart/playtester.md`. It needs the Google sign-in.
+- **The Producer:** say what you want, answer a few questions and walk away. It writes a plan, runs its own builder, has the Critic play every step, and only accepts what the Critic confirmed. It saves a version after each success, turns the Critic's best ideas into new tasks, goes back when the game gets worse, and restarts Unreal after a crash. Type `/produce` to start it and `/producer` to see how it goes. Runs, versions and reports are in `Saved/InfHeartUnreal`. It uses your builder's and Google's plan limits for as many hours as you allow.
+- **The design playbook:** starting values for 15 genres and 12 feelings, from response times and hit pauses to colour, sound and pacing, marked by how well they are proved. The Producer plans with it and the Critic measures against it.
 - **Slopy:** a desk pet that types and drools while the agent works. Type `/pet` to hide it.
 
 ## Screenshots
