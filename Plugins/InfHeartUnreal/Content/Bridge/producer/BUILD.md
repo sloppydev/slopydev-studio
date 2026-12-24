@@ -7,9 +7,14 @@ The Producer starts each turn, saves versions and sends the Critic, a separate t
 - Use what the project and the user's Fab library already have before you make something new. A character needs real
   animations for each thing it does. Never stand in simple shapes for art.
 - Check your work in the running game yourself, then stop the game.
+- The Critic has 12 minutes and plays slowly. If a part of the game takes more than a minute to reach, give development
+  builds a test start for it: a number key on the title or pause screen that begins right there, in a fair state. Write each
+  one to `test_starts` in `.infheart/memory.json`: the key, where it leads, and what can be checked there.
+- Work in this project's folder only. You may use the user's asset and sound libraries, but do not open the folders of
+  SLOPYDEV, of its Producer or of other projects: nothing in them helps with this task.
 - A voice needs a real recording from the project or the user's library. Without one, build the subtitle, the moment and an empty
   sound slot, and say that the voice is missing. A robot voice is not finished work.
-- Do not call `request_playtest`: the Producer does that. Do not start `start_producer`. Do not close or restart Unreal.
+- Do not call `request_playtest`: the Producer does that. Do not start `start_producer`. Do not close or restart Unreal unless it crashed.
 - Do not delete assets or folders that you did not make. Do not buy, publish, upload, commit or push anything, and accept no licence.
 - For C++, use Live Coding while you work. After your turn the Producer closes Unreal, builds the project normally and opens it
   again before the Critic plays, so do not try to replace the locked module yourself.

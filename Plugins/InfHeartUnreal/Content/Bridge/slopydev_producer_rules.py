@@ -26,7 +26,7 @@ class Judgement(NamedTuple):
     untested: List[str]  # promises that the Critic did not get to: a reason to test again, not to build again
 
 
-def _same(item: str) -> str:
+def same(item: str) -> str:
     return " ".join(str(item).lower().split()).rstrip(".")
 
 
@@ -62,7 +62,7 @@ def score(report: Json) -> float:
 
 
 def _statuses(report: Json) -> Dict[str, Json]:
-    return {_same(c.get("item", "")): c for c in (report.get("summary") or {}).get("checklist") or []}
+    return {same(c.get("item", "")): c for c in (report.get("summary") or {}).get("checklist") or []}
 
 
 def measure(report: Json) -> Json:
@@ -80,7 +80,7 @@ def judge(task: Json, report: Json, best: Json) -> Judgement:
     reasons: List[str] = []
     untested: List[str] = []
     for line in task["done_when"]:
-        found = statuses.get(_same(line), {"status": "not_tested", "why": "The Critic gave no answer."})
+        found = statuses.get(same(line), {"status": "not_tested", "why": "The Critic gave no answer."})
         if found.get("status") == "not_tested":
             untested.append(line)
         elif found.get("status") not in ("works", "dropped"):
@@ -98,6 +98,12 @@ def judge(task: Json, report: Json, best: Json) -> Judgement:
     if not is_passed and not reasons:
         reasons.append("There is a blocker.")
     return Judgement(is_passed and not untested, is_worse, reasons, untested)
+
+
+def is_step_up(verdict: Judgement, report: Json, best: Json) -> bool:
+    """Not finished, but a better game than the last one that was saved. It must not be lost when the time ends."""
+    now = measure(report)
+    return not verdict.is_worse and not now["blockers"] and now["score"] > best.get("score", 0)
 
 
 def together(first: Json, second: Json) -> Json:
@@ -134,8 +140,8 @@ def polish_tasks(report: Json, round_number: int) -> List[Json]:
 def idea_tasks(report: Json, round_number: int, known: List[Json], limit: int) -> List[Json]:
     """The Critic's best ideas for what is missing: the greatest effect for the least work first."""
     effort = {"small": 0, "medium": 1, "large": 2}
-    taken = {_same(t["title"]) for t in known}
-    ideas = [i for i in (report.get("summary") or {}).get("ideas") or [] if _same(i["title"]) not in taken and i["impact"] >= MIN_IMPACT]
+    taken = {same(t["title"]) for t in known}
+    ideas = [i for i in (report.get("summary") or {}).get("ideas") or [] if same(i["title"]) not in taken and i["impact"] >= MIN_IMPACT]
     ideas.sort(key=lambda i: (-i["impact"], effort.get(i["effort"], 1)))
     return [{"id": f"idea-{round_number}-{n}", "title": i["title"][:200], "why": f"{i['why']} Now: {i.get('now', '')} Do this: {i['how']}"[:1500],
              "done_when": [line[:290] for line in i["done_when"]], "state": "todo", "attempts": 0}

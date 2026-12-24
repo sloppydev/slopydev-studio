@@ -32,6 +32,7 @@ import time
 import uuid
 
 import slopydev_chat_links as chat_links
+import slopydev_turn_result as turn_result
 
 try:
     import slopydev_error_log as _errlog
@@ -449,6 +450,16 @@ class SlopyDevAcpAdapter:
         except OSError as exc:
             print(f"Could not save the chat link: {exc}", file=sys.stderr)
 
+    def own_cost(self, chat_total, is_resumed: bool):
+        """What this turn cost by itself, or None when only an estimate is possible."""
+        if chat_total is None:
+            return None
+        try:
+            return turn_result.own_cost(self.cli_session_id, float(chat_total), is_resumed)
+        except OSError as exc:
+            print(f"Could not keep the cost of the chat: {exc}", file=sys.stderr)
+            return None if is_resumed else float(chat_total)
+
     def handle_session_open(self, req_id, params, is_load: bool):
         if not self.binary:
             self.send_error(req_id, -32001, f"{self.provider} CLI executable was not found on this machine.")
@@ -600,6 +611,9 @@ class SlopyDevAcpAdapter:
             "rate_limit": None,
         }
         seen_tools = {}
+        is_resumed = bool(self.cli_session_id)
+        refused_until = None
+        is_cli_speaking = False
 
         for raw_line in proc.stdout:
             line = raw_line.strip()
@@ -640,7 +654,8 @@ class SlopyDevAcpAdapter:
 
             elif etype == "assistant":
                 msg = ev.get("message") or {}
-                if msg.get("model"):
+                is_cli_speaking = msg.get("model") == turn_result.CLI_ITSELF
+                if msg.get("model") and not is_cli_speaking:
                     actual_model = msg["model"]
                     usage_summary["model"] = actual_model
                 for blk in msg.get("content") or []:
@@ -696,6 +711,8 @@ class SlopyDevAcpAdapter:
 
             elif etype == "rate_limit_event":
                 rl = ev.get("rate_limit_info") or {}
+                until = turn_result.refused_until(rl)
+                refused_until = refused_until if until is None else until
                 uw = rl.get("unifiedWindows") or {}
                 five = uw.get("five_hour") or {}
                 seven = uw.get("seven_day") or {}
@@ -719,8 +736,10 @@ class SlopyDevAcpAdapter:
                 usage_summary["reasoning_tokens"] = reas
                 usage_summary["total_tokens"] = inp + out + cr + cw
 
-                if ev.get("total_cost_usd") is not None:
-                    usage_summary["cost_usd"] = float(ev["total_cost_usd"])
+                cost = self.own_cost(ev.get("total_cost_usd"), is_resumed)
+                usage_summary["problem"] = turn_result.problem(ev, refused_until, is_cli_speaking)
+                if cost is not None:
+                    usage_summary["cost_usd"] = round(cost, 6)
                     usage_summary["cost_source"] = "reported"
                 else:
                     usage_summary["cost_usd"] = round(estimate_cost_usd(self.provider, actual_model, inp, out, cr, cw), 6)

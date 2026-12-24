@@ -35,6 +35,7 @@ class FakeEditor:
 
     def __init__(self) -> None:
         self.calls: List[str] = []
+        self.graphics_lost: List[bool] = []
 
     def ensure_up(self) -> str:
         return ""
@@ -54,6 +55,12 @@ class FakeEditor:
     def start(self) -> str:
         self.calls.append("start")
         return ""
+
+    def end_lost_graphics(self) -> bool:
+        return self.graphics_lost.pop(0) if self.graphics_lost else False
+
+    def command_line(self) -> str:
+        return "UnrealEditor.exe game.uproject"
 
 
 class Rehearsal(producer.Producer):
@@ -163,6 +170,76 @@ def test_an_unusable_plan_changes_nothing(make: Callable[..., Rehearsal], monkey
     with pytest.raises(producer.Stop, match="No usable plan"):
         job.run()
     assert len(job.words) == producer.PLAN_TRIES
+
+
+class ScriptedBuilder:
+    """Gives each reply in turn. An exception is raised."""
+
+    said = "done"
+
+    def __init__(self, replies: List[Any]) -> None:
+        self.replies, self.asked = replies, []
+
+    def request(self, _method: str, params: dict, *_: Any) -> dict:
+        self.asked.append(params["prompt"][0]["text"])
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return {"_meta": {"slopydev_usage": reply}}
+
+    def flush_speech(self) -> None: ...
+    def close(self) -> None: ...
+
+
+def with_builder(job: Rehearsal, monkeypatch: pytest.MonkeyPatch, replies: List[Any]) -> ScriptedBuilder:
+    builder = ScriptedBuilder(replies)
+
+    def open_builder(session: str = "") -> str:
+        job.agent = builder
+        return "s"
+
+    monkeypatch.setattr(job, "open_builder", open_builder)
+    return builder
+
+
+def test_a_turn_cut_off_by_the_limit_is_not_finished_work(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    job, waits = make([]), []
+    monkeypatch.setattr(job, "pause", waits.append)
+    limit = {"cost_usd": 2.0, "problem": {"text": "You've hit your 5-hour limit", "is_limit": True, "resets_at": time.time() + 5000}}
+    builder = with_builder(job, monkeypatch, [limit] * 5 + [{"cost_usd": 1.0, "problem": None}])
+    assert producer.Producer.turn(job, "go") == "s"
+    assert len(waits) == 5 and all(5000 < w <= 5000 + producer.LIMIT_MARGIN_S for w in waits)
+    assert builder.asked == ["go"] + [producer.CUT_OFF + "go"] * 5
+    assert job.state["usage"]["cost_usd"] == 11
+
+
+def test_a_broken_builder_ends_the_job_instead_of_being_tested(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    job = make([])
+    with_builder(job, monkeypatch, [{"problem": {"text": "Please run /login", "is_limit": False, "resets_at": 0}}] * 4)
+    with pytest.raises(producer.Stop, match="login"):
+        producer.Producer.turn(job, "go")
+
+
+@pytest.mark.parametrize("is_free, hours, moved", [(True, 2, True), (False, 2, False), (True, 90, False)])
+def test_only_a_benchmark_gets_the_waiting_time_back(make: Callable[..., Rehearsal], is_free: bool, hours: int, moved: bool) -> None:
+    job = make([], is_waiting_free=is_free)
+    before = job.deadline
+    job.wait_for_limit("the builder", time.time() + hours * 3600)
+    assert (job.deadline > before) == moved and job.state["deadline"] == job.deadline
+
+
+def test_a_turn_that_broke_off_counts_its_time(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    job = make([])
+    with_builder(job, monkeypatch, [acp.AgentError("lost"), {"cost_usd": 1.0}])
+    producer.Producer.turn(job, "go")
+    assert (job.state["usage"]["turns"], job.state["usage"]["turns_without_cost"]) == (2, 1)
+
+
+def test_the_limit_of_the_critic_is_waited_out_too(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    job, waits = make([{}] * 6 + [report({}, 8)]), []
+    job.test_problem = "Google's agent: quota exceeded"
+    monkeypatch.setattr(job, "wait_for_limit", lambda whose, _: waits.append(whose))
+    assert job.play_until_reported("x", [], "", 5) and waits == ["the Critic"] * 6
 
 
 def test_a_usage_limit_is_waited_out(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -318,3 +395,65 @@ def test_going_back_works_while_unreal_is_closed(make: Callable[..., Rehearsal])
     job.editor.is_up = False
     job.go_back(name)
     assert job.editor.calls == ["start"]
+
+
+def test_when_the_time_ends_in_the_middle_the_game_is_at_the_good_version(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    good = job.saved.take("good")
+    (job.project / "Hero.uasset").write_text("half finished")
+    job.keep(best={"snapshot": good}, has_unconfirmed_work=True,
+             tasks=[{**task, "is_built": True, "session": "s1", "feedback": "old"} for task in rules.new_tasks(PLAN)])
+    assert good in job.leave_a_good_version()
+    assert (job.project / "Hero.uasset").read_text() == "original"
+    task = job.state["tasks"][0]
+    assert (task["is_built"], task["session"], task["feedback"]) == (False, "", "")
+
+
+def test_confirmed_work_is_left_alone_when_the_time_ends(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    job.keep(best={"snapshot": job.saved.take("good")}, has_unconfirmed_work=False)
+    assert job.leave_a_good_version() == "" and job.editor.calls == []
+
+
+def test_going_back_makes_later_tasks_open_again(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    name = job.saved.take("good")
+    early, late = ({**rules.new_tasks(PLAN)[0], "id": i, "state": "done", "version": v} for i, v in (("early", name), ("late", "99999999-000000")))
+    job.keep(tasks=[early, late], best={"snapshot": "99999999-000000"})
+    job.return_to(name)
+    assert [t["state"] for t in job.state["tasks"]] == ["done", "todo"] and job.state["best"] == {}
+
+
+def test_the_cost_of_each_turn_is_added_up(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    for _ in range(2):
+        job.count(30, {"_meta": {"slopydev_usage": {"cost_usd": 1.5, "output_tokens": 10}}})
+    job.count(30, {})
+    assert (job.state["usage"]["cost_usd"], job.state["usage"]["output_tokens"], job.state["usage"]["turns"], job.state["building_s"]) == (3.0, 20, 3, 90)
+
+
+def test_a_better_game_is_kept_although_its_task_is_not_finished(make: Callable[..., Rehearsal]) -> None:
+    job = make([report({DODGE: "lazy"}, 5), report({DODGE: "lazy"}, 8), report({DODGE: "lazy"}, 7.8)])
+    job.keep(first_version=job.saved.take("first"), tasks=rules.new_tasks(PLAN))
+    job.finish_tasks()
+    assert job.state["tasks"][0]["state"] == "open" and job.state["scores"] == [5, 8]
+    job.leave_a_good_version()
+    assert (job.project / "Hero.uasset").read_text() == "turn 2"
+
+
+@pytest.mark.parametrize("score, findings, before, is_better", [
+    (8, [], {"score": 6, "works": [], "blockers": 0}, True), (6, [], {"score": 6, "works": [], "blockers": 0}, False),
+    (8, [{"severity": "blocker"}], {"score": 6, "works": [], "blockers": 1}, False), (8, [], {"score": 6, "works": [DODGE.lower()], "blockers": 0}, False)])
+def test_only_a_really_better_game_is_kept(score: float, findings: List[dict], before: dict, is_better: bool) -> None:
+    seen = report({DODGE: "broken"}, score, findings)
+    assert rules.is_step_up(rules.judge(PLAN["tasks"][0], seen, before), seen, before) is is_better
+
+
+def test_a_test_ends_at_once_when_the_graphics_card_failed(make: Callable[..., Rehearsal], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    job, run = make([]), store.Run.create(tmp_path / "tests", {"minutes": 12})
+    run.set_status("playing")
+    job.editor.critic = lambda tool, _: {"folder": str(run.folder)}
+    job.editor.graphics_lost = [True]
+    monkeypatch.setattr(producer, "WAIT_S", 0)
+    assert producer.Producer.test(job, "x", [], "", 12) == {}
+    assert run.status["state"] == "failed" and "graphics card" in job.test_problem

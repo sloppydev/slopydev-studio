@@ -169,3 +169,34 @@ def test_an_empty_list_means_no_arguments() -> None:
     unreal = FakeUnreal(tool_reply("ok"))
     relay.answer(garbled([]), unreal.post)
     assert unreal.sent[0]["params"]["arguments"]["arguments"] == {}
+
+
+def test_a_restarted_unreal_gets_a_new_session_and_the_call_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unreal answers 404 to a session from before its restart."""
+    known, seen = ["one"], []
+
+    class Reply:
+        def __init__(self, session: str) -> None:
+            self.headers = {"Mcp-Session-Id": session}
+
+        def __enter__(self) -> "Reply":
+            return self
+
+        def __exit__(self, *_: Any) -> None: ...
+
+        def read(self) -> bytes:
+            return b'{"jsonrpc": "2.0", "id": 7, "result": {}}'
+
+    def urlopen(sent: Any, timeout: float) -> Reply:
+        method, session = json.loads(sent.data)["method"], sent.headers.get("Mcp-session-id", "")
+        seen.append((method, session))
+        if method != "initialize" and session != known[0]:
+            raise relay.urllib.error.HTTPError(sent.full_url, 404, "", {}, io.BytesIO(b""))
+        return Reply(known[0])
+
+    monkeypatch.setattr(relay.urllib.request, "urlopen", urlopen)
+    unreal = relay.UnrealHttp("http://127.0.0.1:1/mcp")
+    unreal.post({"id": 0, "method": "initialize"})
+    known[0] = "two"
+    assert unreal.post(request(folderPath="X")) == {"jsonrpc": "2.0", "id": 7, "result": {}}
+    assert seen[1:] == [("tools/call", "one"), ("initialize", ""), ("notifications/initialized", "two"), ("tools/call", "two")]

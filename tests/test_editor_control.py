@@ -61,3 +61,49 @@ def test_code_newer_than_its_module_counts_as_unbuilt(editor: editor_tools.Edito
     assert editor.has_unbuilt_code()
     os.utime(module, (3000, 3000))
     assert not editor.has_unbuilt_code()
+
+
+def test_another_open_project_is_never_touched(editor: editor_tools.Editor, monkeypatch: pytest.MonkeyPatch) -> None:
+    facts = {"pid": 1, "level": "", "playing": False, "project": "C:/Work/Important.uproject"}
+    monkeypatch.setattr(editor, "python", lambda code, timeout=0: facts)
+    with pytest.raises(editor_tools.EditorError, match="Important.uproject"):
+        editor.close()
+    assert editor.pid == 0
+
+
+def test_the_crash_window_of_a_gone_unreal_is_closed(editor: editor_tools.Editor, monkeypatch: pytest.MonkeyPatch) -> None:
+    closed: list[int] = []
+    monkeypatch.setattr(editor_tools, "end_crash_window", closed.append)
+    facts = {"pid": 7, "level": "", "playing": False, "project": str(editor.uproject.absolute())}
+    monkeypatch.setattr(editor, "python", lambda code, timeout=0: facts)
+    assert editor.answers() and closed == []
+    facts["pid"] = 8  # it crashed, and the builder started it again
+    assert editor.answers() and editor.answers() and closed == [7]
+
+
+def test_only_the_window_of_that_unreal_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    ran: list[list[str]] = []
+    monkeypatch.setattr(editor_tools.subprocess, "run", lambda command, **_: ran.append(command))
+    editor_tools.end_crash_window(3644)
+    assert r"-MONITOR=3644\b" in ran[0][-1]
+
+
+@pytest.mark.parametrize("log, own, is_ended", [
+    ("LogD3D12RHI: Error: GPU crash detected:", (9, 0.0), True), ("all is well", (9, 0.0), False),
+    ("GPU crash detected", (9, 9e12), False), ("GPU crash detected", (0, 0.0), False)])
+def test_unreal_does_not_wait_for_a_click_after_the_graphics_failed(
+        editor: editor_tools.Editor, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, log: str, own: tuple, is_ended: bool) -> None:
+    folder, seen = tmp_path / "Saved" / "Logs", []
+    folder.mkdir(parents=True)
+    (folder / "game.log").write_text(log)
+    monkeypatch.setattr(editor, "_own_process", lambda: own)
+    monkeypatch.setattr(editor_tools, "POLL_S", 0)
+    monkeypatch.setattr(editor_tools.subprocess, "run", answer(0, "", seen))
+    assert editor.end_lost_graphics() is is_ended
+    assert bool(seen) is is_ended
+
+
+def test_whether_unreal_answers_is_known_within_a_minute(editor: editor_tools.Editor, monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: List[float] = []
+    monkeypatch.setattr(editor_tools.server.Unreal, "connect", lambda url, timeout: waits.append(timeout) or (_ for _ in ()).throw(OSError("timed out")))
+    assert not editor.answers() and waits == [editor_tools.ANSWER_TIMEOUT_S]

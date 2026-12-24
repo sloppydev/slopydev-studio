@@ -32,18 +32,38 @@ BUSY_TRIES = 15
 PARALLEL_CALLS = 8
 MAX_LOG_BYTES = 1_000_000
 CONNECTION_ERROR = -32000
+UNKNOWN_SESSION = 404
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class UnrealHttp:
     """One MCP session with Unreal."""
 
-    def __init__(self, url: str) -> None:
-        self.url = url
+    def __init__(self, url: str, timeout: float = TOOL_TIMEOUT_S) -> None:
+        self.url, self.timeout = url, timeout
         self.session_id = ""
         self.protocol_version = ""
+        self._hello: Message = {}
+        self._renewing = threading.Lock()
 
     def post(self, message: Message) -> Optional[Message]:
+        """Sends one message. After a restart Unreal does not know the session, and has not run the call: then it is sent again in a new one."""
+        if message.get("method") == "initialize":
+            self._hello = message
+        used = self.session_id
+        try:
+            return self._send(message)
+        except urllib.error.HTTPError as exc:
+            if exc.code != UNKNOWN_SESSION or not used or not self._hello or message is self._hello:
+                raise
+        with self._renewing:
+            if self.session_id == used:  # another call may have renewed it meanwhile
+                self.session_id = self.protocol_version = ""
+                self._send(self._hello)
+                self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        return self._send(message)
+
+    def _send(self, message: Message) -> Optional[Message]:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
@@ -51,7 +71,7 @@ class UnrealHttp:
             headers["MCP-Protocol-Version"] = self.protocol_version
         request = urllib.request.Request(self.url, json.dumps(message).encode("utf-8"), headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=TOOL_TIMEOUT_S) as response:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 self.session_id = response.headers.get("Mcp-Session-Id") or self.session_id
                 reply = read_reply(response.read().decode("utf-8", errors="replace"), message.get("id"))
         except urllib.error.HTTPError as exc:

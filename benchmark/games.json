@@ -1,0 +1,51 @@
+{
+  "hours": 6,
+  "exam_minutes": 25,
+  "games": {
+    "brawler": {
+      "wish": "Make a small finished third-person brawler from this empty project. A lone fighter defends a mountain temple courtyard against three waves of raiders, then their chief. It should feel heavy and powerful, like God of War. One place, about 5 minutes long, with a title screen, a clear win and a clear loss.",
+      "exam": [
+        "The game starts from a title screen and says how to play",
+        "The hero moves, runs and turns smoothly, with animations that match the speed",
+        "Light and heavy attacks feel different, and none can be spammed without recovery",
+        "A dodge or block with a real animation avoids damage",
+        "Every hit is felt through the enemy's body, an effect and the camera or a short pause",
+        "Raiders walk, wind up, attack, flinch and fall down when they die",
+        "Three waves come one after the other, and then a chief who fights differently",
+        "Health of the hero and the chief can be read at a glance",
+        "The courtyard looks like a real place with fitting light, and without placeholder shapes",
+        "Winning and losing are both shown, and the player can play again without restarting the program"
+      ]
+    },
+    "platformer": {
+      "wish": "Make a small finished 3D platformer from this empty project. A courier climbs a ruined sky tower to light the beacon at the top. Jumping should feel light, exact and joyful. One level, about 5 minutes long, with a title screen, collectibles, checkpoints and an ending.",
+      "exam": [
+        "The game starts from a title screen and says how to play",
+        "The hero reaches full speed and stops fast, with animations that match the speed",
+        "A short press makes a lower jump than a long press, and jumping just after a ledge still works",
+        "The hero has a second movement skill beside the jump, and the level needs it",
+        "The way up can be seen without a marker, and it gets harder step by step",
+        "Falling leads back to a near checkpoint within 3 seconds",
+        "Collectibles react when taken and are counted on the screen",
+        "At least one moving or changing part of the level has to be timed",
+        "The tower looks like a real place with a view, and without placeholder shapes",
+        "Lighting the beacon ends the game with a clear ending, and the player can play again"
+      ]
+    },
+    "horror": {
+      "wish": "Make a small finished first-person horror game from this empty project. The player searches a dark abandoned station for three fuses to open the exit while something hunts them. It should be tense, with more waiting than shocks. One place, about 7 minutes long, with a title screen, a way to lose and an ending.",
+      "exam": [
+        "The game starts from a title screen and says what to do",
+        "The player walks, runs and looks around smoothly, and running has a cost",
+        "A light the player controls shows the way, and dark parts stay readable",
+        "Three fuses can be found, taken and used, and the count is shown",
+        "The hunter walks with real animations, searches, notices the player and gives up again",
+        "The player can hide or escape, and it works by rules that can be learned",
+        "Being caught is shown, and the player is back in the game within 5 seconds",
+        "Something changes in the station as fuses are found, so that tension rises",
+        "The station looks like a real place with fitting light, and without placeholder shapes",
+        "Opening the exit ends the game with a clear ending, and the player can play again"
+      ]
+    }
+  }
+}

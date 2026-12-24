@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +23,7 @@ import slopydev_playtest_server as server  # noqa: E402
 import slopydev_playtest_store as store  # noqa: E402
 import slopydev_producer_rules as rules  # noqa: E402
 import slopydev_snapshots as snapshots  # noqa: E402
+import slopydev_turn_result as turn_result  # noqa: E402
 
 Json = Dict[str, Any]
 START_TIMEOUT_S = 180
@@ -31,14 +33,30 @@ PLAN_TRIES = 3
 TASK_MINUTES, FULL_MINUTES = 12, 40
 TEST_GRACE_S = 15 * 60
 LIMIT_WAIT_S = 30 * 60
+LIMIT_MARGIN_S = 60
+LONGEST_FREE_WAIT_S = 6 * 3600
 MAX_FAILURES_IN_A_ROW = 4
+GRAPHICS_CHECK_S = 30.0
 WAIT_S = 5.0
 BUILT = "Measured by the Producer just now: the project's modules on disk are up to date with the code. Older notes that say otherwise are outdated."
-LIMIT_WORDS = ("limit", "quota", "overloaded", "429", "529", "resets")
+FRESH = {"state": "todo", "attempts": 0, "is_built": False, "feedback": "", "session": "", "was_worse": False}
+CUT_OFF = "You were cut off in the middle of this. Look at what is already there, and go on from it.\n\n"
 
 
 class Stop(RuntimeError):
     """The work ends here. The message is for the user."""
+
+
+class TimeUp(Stop):
+    """The hours the user gave are over."""
+
+
+class CutOff(acp.AgentError):
+    """The builder's turn ended before its work was done, so there is nothing to test yet."""
+
+    def __init__(self, problem: Json) -> None:
+        super().__init__(str(problem.get("text")))
+        self.is_limit, self.resets_at = bool(problem.get("is_limit")), float(problem.get("resets_at") or 0)
 
 
 class Producer:
@@ -48,6 +66,7 @@ class Producer:
         self.state: Json = store.read_json(folder / "state.json", {})
         self.deadline = float(self.state["deadline"])
         self.agent: Any = None
+        self.test_problem = ""
         editor.is_stopped = self.is_stopped
 
     # ---- State ----
@@ -66,7 +85,7 @@ class Producer:
         if self.is_stopped():
             raise Stop("Stopped by the user.")
         if time.time() > self.deadline:
-            raise Stop("The time is up.")
+            raise TimeUp("The time is up.")
 
     def pause(self, seconds: float) -> None:
         until = min(time.time() + seconds, self.deadline)
@@ -76,9 +95,14 @@ class Producer:
         self.check_limits()
 
     def watch_for_stop(self) -> None:
-        """A turn can take an hour, and a stop should not."""
+        """A turn can take an hour, and a stop should not. Nor should Unreal wait for a click that nobody makes."""
+        checked = time.monotonic()
         while not self.is_stopped():
             time.sleep(1.0)
+            if self.agent and time.monotonic() - checked > GRAPHICS_CHECK_S:
+                if self.editor.end_lost_graphics():
+                    self.log("graphics_lost", during="building")
+                checked = time.monotonic()
         if self.agent:
             self.agent.close()
 
@@ -104,31 +128,65 @@ class Producer:
 
     def turn(self, words: str, session: str = "") -> str:
         """One builder turn, repeated after a usage limit or a lost connection. Returns the session."""
-        failures = 0
+        failures, asked, doing = 0, words, self.state.get("doing", "")
         while True:
             self.check_limits()
+            began = 0.0
             try:
                 session = self.open_builder(session)
                 left = min(TURN_TIMEOUT_S, max(60.0, self.deadline - time.time()))
-                self.agent.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": words}]}, left, SILENCE_S)
+                began = time.time()
+                reply = self.agent.request("session/prompt", {"sessionId": session, "prompt": [{"type": "text", "text": asked}]}, left, SILENCE_S)
+                self.count(time.time() - began, reply)
+                began = 0.0
                 self.agent.flush_speech()
+                problem = ((reply.get("_meta") or {}).get("slopydev_usage") or {}).get("problem")
+                if problem:
+                    raise CutOff(problem)
                 self.keep(last_words=self.agent.said[-2500:])
                 return session
             except (acp.AgentError, OSError) as exc:
+                if began:
+                    self.count(time.time() - began, {}, is_known=False)
                 self.check_limits()
-                failures += 1
                 self.log("builder_failed", error=str(exc)[:500])
-                if failures >= MAX_FAILURES_IN_A_ROW and not self.is_limit(exc):
+                asked = CUT_OFF + words if session else words
+                self.close_builder()
+                is_limit = exc.is_limit if isinstance(exc, CutOff) else turn_result.is_limit(str(exc))
+                if is_limit:
+                    self.wait_for_limit("the builder", getattr(exc, "resets_at", 0.0))
+                    self.keep(doing=doing)
+                    continue
+                failures += 1
+                if failures >= MAX_FAILURES_IN_A_ROW:
                     raise Stop(f"The builder failed {failures} times in a row: {exc}") from exc
-                if self.is_limit(exc):
-                    self.keep(doing="Waiting for the builder's usage limit to end.")
-                self.pause(LIMIT_WAIT_S if self.is_limit(exc) else 30)
+                self.pause(30)
             finally:
                 self.close_builder()
 
-    @staticmethod
-    def is_limit(exc: Exception) -> bool:
-        return any(word in str(exc).lower() for word in LIMIT_WORDS)
+    def wait_for_limit(self, whose: str, resets_at: float) -> None:
+        """A plan's limit is nobody's failure: wait for its end, then go on with the same work."""
+        seconds = resets_at - time.time() + LIMIT_MARGIN_S if resets_at > time.time() else LIMIT_WAIT_S
+        if self.state.get("is_waiting_free") and seconds <= LONGEST_FREE_WAIT_S:
+            self.deadline += seconds
+            self.keep(deadline=self.deadline)
+        until = time.strftime("%H:%M", time.localtime(time.time() + seconds))
+        self.keep(doing=f"Waiting until {until}, because the plan of {whose} is used up. The work goes on by itself after that")
+        self.log("waiting", whose=whose, until=until)
+        began = time.time()
+        try:
+            self.pause(seconds)
+        finally:
+            self.keep(waited_s=round(self.state.get("waited_s", 0) + time.time() - began))
+
+    def count(self, seconds: float, reply: Json, is_known: bool = True) -> None:
+        """What the work costs, so that versions of SLOPYDEV can be compared. A turn that broke off never tells its cost."""
+        used = (reply.get("_meta") or {}).get("slopydev_usage") or {}
+        before = self.state.get("usage") or {}
+        keys = ("cost_usd", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+        self.keep(building_s=round(self.state.get("building_s", 0) + seconds),
+                  usage={**{k: round(before.get(k, 0) + float(used.get(k) or 0), 4) for k in keys}, "turns": before.get("turns", 0) + 1,
+                         "turns_without_cost": before.get("turns_without_cost", 0) + (not is_known)})
 
     # ---- Planning ----
     def plan(self) -> None:
@@ -173,23 +231,40 @@ class Producer:
         return problem
 
     def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> Json:
-        """A report of the Critic, or nothing when it could not play."""
+        """A report of the Critic, or nothing when it could not play. `test_problem` says why."""
         self.check_limits()
+        self.test_problem = ""
         answer = self.editor.critic("request_playtest", {"what_changed": what_changed[:3000], "should_do": should_do, "focus": focus, "minutes": minutes})
         if "folder" not in answer:
+            self.test_problem = str(answer)
             self.log("test_refused", answer=answer)
             return {}
-        run = store.Run(pathlib.Path(answer["folder"]))
+        run, began = store.Run(pathlib.Path(answer["folder"])), time.time()
         until = time.time() + minutes * 60 + TEST_GRACE_S
         while run.status.get("state") not in store.FINAL_STATES:
+            if self.editor.end_lost_graphics():
+                self.log("graphics_lost", during="testing")
+                self.test_problem = "The graphics card failed while the Critic played."
+                self.end_tester(run, self.test_problem)
+                return {}
             if self.is_stopped() or time.time() > until:
                 self.editor.critic("stop_playtest", {})
                 self.check_limits()
                 return {}
             time.sleep(WAIT_S)
+        self.keep(testing_s=round(self.state.get("testing_s", 0) + time.time() - began))
         report = store.read_json(run.folder / "report.json", {}) if run.status.get("state") == "done" else {}
+        self.test_problem = "" if report else str(run.status.get("error", ""))
         self.log("tested", run=run.run_id, state=run.status.get("state"), verdict=report.get("verdict"), score=rules.score(report))
         return report
+
+    @staticmethod
+    def end_tester(run: store.Run, why: str) -> None:
+        """Unreal is gone, so it cannot stop the tester itself."""
+        pid = run.status.get("pid")
+        if pid:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=editor_tools.NO_WINDOW, check=False)
+        run.set_status("failed", error=why)
 
     # ---- One task ----
     def words_for(self, task: Json, feedback: str) -> str:
@@ -202,6 +277,7 @@ class Producer:
             f"## Your task\n{task['title']}\nWhy: {task['why']}\nIt is done when the Critic confirms each of these:\n" + "\n".join(f"- {d}" for d in task["done_when"]),
             "## Already done, and must keep working\n" + ("\n".join(f"- {d}" for d in done) or "- Nothing yet."),
             "## Design targets of this game\n" + playbook.for_project(self.project),
+            f"## If Unreal crashes\nRead the newest folder in Saved/Crashes, fix the cause, and start it again with:\n{self.editor.command_line()}",
         ])
 
     def note(self, task: Json, **changes: Any) -> None:
@@ -228,6 +304,8 @@ class Producer:
             if verdict.is_passed or rules.is_enough(task, verdict):
                 self.accept(task, report, "done", verdict.untested)
                 return
+            if rules.is_step_up(verdict, report, self.state["best"]):
+                self.save_better(task, report)
             feedback = self.feedback(verdict, report)
             if verdict.is_worse and was_worse:
                 self.go_back()
@@ -252,13 +330,18 @@ class Producer:
         return verdict, report
 
     def play_until_reported(self, what: str, should_do: List[str], focus: str, minutes: int) -> Json:
-        for _ in range(MAX_FAILURES_IN_A_ROW):
+        failures = 0
+        while failures < MAX_FAILURES_IN_A_ROW:
             self.editor.ensure_up()
             self.editor.save()  # also ends a game that something left running
             built = "" if self.editor.has_unbuilt_code() else BUILT
             report = self.test(f"{what} {built}\nThe builder's words: {self.state.get('last_words', '')}", should_do, focus, minutes)
             if report:
                 return report
+            if turn_result.is_limit(self.test_problem):
+                self.wait_for_limit("the Critic", 0.0)
+                continue
+            failures += 1
             self.pause(60)
         raise Stop("The Critic could not play the game several times in a row, so nothing can be confirmed. See the newest playtest folder.")
 
@@ -270,11 +353,19 @@ class Producer:
                 + f"\n\nScreenshots and measurements: {report.get('folder')}\nIf a finding is wrong, prove it in the running game and say so.")
 
     def accept(self, task: Json, report: Json, state: str, unconfirmed: List[str]) -> None:
-        name = self.saved.take(f"{state}: {task['title']}")
+        name = self.save_version(f"{state}: {task['title']}", task, report)
+        self.note(task, state=state, version=name, unconfirmed=unconfirmed)
+
+    def save_better(self, task: Json, report: Json) -> None:
+        self.save_version(f"better, but not finished: {task['title']}", task, report)
+
+    def save_version(self, label: str, task: Json, report: Json) -> str:
+        """The version that the work goes back to from now on."""
+        name = self.saved.take(label)
         best = {**rules.measure(report), "snapshot": name}
-        self.keep(best=best, has_unconfirmed_work=False, tasks=rules.updated(self.state["tasks"], task["id"], state=state, version=name, unconfirmed=unconfirmed),
-                  scores=[*self.state["scores"], best["score"]])
-        self.log("version_saved", name=name, task=task["id"], score=best["score"])
+        self.keep(best=best, has_unconfirmed_work=False, scores=[*self.state["scores"], best["score"]])
+        self.log("version_saved", name=name, task=task["id"], score=best["score"], label=label)
+        return name
 
     def give_up(self, task: Json, was_worse: bool, why: str) -> None:
         """Three tries are enough. The rest of the game should not wait for one task."""
@@ -297,6 +388,22 @@ class Producer:
         problem = self.editor.start()
         if problem:
             raise Stop(f"Version {name} is back, but {problem}")
+
+    def leave_a_good_version(self) -> str:
+        """When the time ends in the middle of a task, the user should come back to a game that works."""
+        good = self.state["best"].get("snapshot")
+        if not good or not self.state.get("has_unconfirmed_work"):
+            return ""
+        self.close_builder()
+        self.go_back(good)
+        self.keep(tasks=[{**t, **FRESH} if t["state"] == "todo" else t for t in self.state["tasks"]])  # its work is gone, so it starts anew
+        return f" The unfinished last task was saved as a version of its own, and the game is at the last good version, {good}."
+
+    def return_to(self, name: str) -> None:
+        """The user goes back by choice. What was done after that version is to do again."""
+        self.go_back(name)
+        tasks = [{**t, **FRESH, "version": ""} if t["state"] == "todo" or t.get("version", "") > name else t for t in self.state["tasks"]]
+        self.keep(tasks=tasks, best=self.state["best"] if self.state["best"].get("snapshot") == name else {})
 
     # ---- The whole job ----
     def begin(self) -> None:
@@ -372,10 +479,16 @@ def main() -> None:
     state, ending = "done", "All planned work is finished."
     try:
         if args.go_back:
-            producer.go_back(args.go_back)
+            producer.return_to(args.go_back)
             state, ending = "stopped", f"The project is back at version {args.go_back}."
         else:
             producer.run()
+    except TimeUp as exc:
+        state, ending = "stopped", str(exc)
+        try:
+            ending += producer.leave_a_good_version()
+        except (Stop, editor_tools.EditorError, snapshots.SnapshotError, server.ToolError, OSError) as problem:
+            ending += f" The last good version could not be brought back: {problem}"
     except Stop as exc:
         state, ending = "stopped", str(exc)
     except (editor_tools.EditorError, snapshots.SnapshotError, server.ToolError, acp.AgentError, OSError) as exc:

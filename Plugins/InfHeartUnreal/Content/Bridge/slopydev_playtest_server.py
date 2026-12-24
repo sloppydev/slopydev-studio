@@ -51,8 +51,8 @@ class Unreal:
         self._post, self._next_id = post, 0
 
     @classmethod
-    def connect(cls, url: str) -> "Unreal":
-        http = relay.UnrealHttp(url)
+    def connect(cls, url: str, timeout: float = relay.TOOL_TIMEOUT_S) -> "Unreal":
+        http = relay.UnrealHttp(url, timeout)
         hello = {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "slopydev-playtest", "version": "1"}}
         http.post({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": hello})
         http.post({"jsonrpc": "2.0", "method": "notifications/initialized"})
