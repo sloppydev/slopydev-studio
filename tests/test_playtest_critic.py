@@ -150,6 +150,13 @@ def test_a_tester_that_forgets_its_verdict_is_reminded(run: store.Run, tmp_path:
     assert run_with_fake(run, tmp_path, "forgets", monkeypatch)["state"] == "done"
 
 
+def test_a_report_counts_even_when_the_testers_program_never_ends(run: store.Run, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store.write_json(run.folder / "request.json", {**run.request, "minutes": 0})
+    monkeypatch.setattr(runner, "GRACE_S", 3.0)
+    status = run_with_fake(run, tmp_path, "hangs", monkeypatch)
+    assert status["state"] == "done" and store.read_json(run.folder / "report.json", {})["verdict"] == "pass"
+
+
 @pytest.mark.parametrize("mode", ["dies", "silent"])
 def test_a_broken_session_still_ends_with_a_report_that_does_not_pass(
     run: store.Run, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str

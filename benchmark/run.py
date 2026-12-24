@@ -28,6 +28,7 @@ RESULTS = HERE / "results.jsonl"
 URL = "http://127.0.0.1:8000/mcp"
 POINTS = {"works": 10, "lazy": 5}
 EXAM_TIME_S = 3 * 3600
+EXAM_RULES = 2  # 1: the Critic also had to check every promise of the plan in the same minutes. 2: only the ten questions.
 EXAM_WORDS = ("This is an exam of a finished game that you have not seen before. Judge each given item by its own words only: what the "
               "game's notes and plan promise besides belongs in your findings, and does not lower the item.")
 EXAM_FILE = re.compile(r"games\.json|(?<!Slopy)benchmark[\\/]+(run\.py|README|results)", re.I)
@@ -125,7 +126,7 @@ def result_of(game: str, args: argparse.Namespace, state: Json, exam: Json, repo
     return {
         "game": game, "date": store.now_iso(), "version": version + ("+changes" if is_changed else ""),
         "builder": f"{args.builder} {args.model} {args.effort}".strip(), "critic": store.Run(pathlib.Path(report["folder"])).status.get("model") if report else None,
-        "exam": exam["score"], "untested": exam["untested"], "checks": exam["checks"], "critic_score": rules.score(report),
+        "exam": exam["score"], "exam_rules": EXAM_RULES, "untested": exam["untested"], "checks": exam["checks"], "critic_score": rules.score(report),
         "findings": {s: sum(f.get("severity") == s for f in report.get("findings") or []) for s in ("blocker", "major", "minor")},
         "tasks": len(tasks), "done": sum(t["state"] == "done" for t in tasks), "attempts": sum(t["attempts"] for t in tasks),
         "hours": round((time.time() - started) / 3600, 2), "building_h": round(state.get("building_s", 0) / 3600, 2),
@@ -165,7 +166,8 @@ def hold_exam(folder: pathlib.Path, uproject: pathlib.Path, engine: pathlib.Path
     examiner.deadline = time.time() + EXAM_TIME_S
     examiner.keep(last_words="")
     try:
-        return examiner.play_until_reported(EXAM_WORDS, checks, "Get to every item of the list once, before you look closer at any of them", minutes)
+        return examiner.play_until_reported(EXAM_WORDS, checks, "Get to every item of the list once, before you look closer at any of them", minutes,
+                                            only_these=True)
     except (producer_tools.Stop, editor_tools.EditorError, producer_tools.server.ToolError, OSError) as exc:
         print(f"The exam could not be held: {exc}", file=sys.stderr)
         return {}
@@ -178,9 +180,12 @@ def show(results: List[Json]) -> str:
         return "No results yet."
     lines = [f"{'game':<11}{'date':<18}{'version':<17}{'exam':>5}{'critic':>8}{'tasks':>8}{'hours':>7}{'cost $':>8}  builder"]
     for r in results:
-        cost, exam = r["usage"].get("cost_usd"), "-" if r["exam"] is None else r["exam"]
+        mark = "" if r.get("exam_rules", 1) == EXAM_RULES else "*"
+        cost, exam = r["usage"].get("cost_usd"), "-" if r["exam"] is None else f"{r['exam']}{mark}"
         lines.append(f"{r['game']:<11}{r['date'][:16]:<18}{r['version']:<17}{exam:>5}{r['critic_score']:>8}{r['done']:>5}/{r['tasks']:<2}{r['hours']:>7}"
                      f"{cost if cost is not None else '-':>8}  {r['builder']}")
+    if any(r["exam"] is not None and r.get("exam_rules", 1) != EXAM_RULES for r in results):
+        lines.append("* Held under older rules, with more to check in the same time: such a score can be too low.")
     return "\n".join(lines)
 
 

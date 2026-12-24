@@ -69,7 +69,7 @@ def list_runs(root: pathlib.Path) -> List[str]:
     return sorted((p.name for p in root.iterdir() if p.is_dir() and RUN_ID.match(p.name)), reverse=True)
 
 
-def _same(item: str) -> str:
+def same(item: str) -> str:
     return " ".join(str(item).lower().split()).rstrip(".")
 
 
@@ -78,7 +78,7 @@ def merge_checklist(known: List[str], new: List[str]) -> List[str]:
     kept: Dict[str, str] = {}
     for item in [*known, *new]:
         if str(item).strip():
-            kept.setdefault(_same(item), str(item).strip()[:300])
+            kept.setdefault(same(item), str(item).strip()[:300])
     return list(kept.values())[-MAX_CHECKS:]
 
 
@@ -88,8 +88,8 @@ def checklist_problem(wanted: List[str], answers: Any) -> str:
         return "checklist is a list of {item, status, why}."
     if any(a.get("status") not in CHECK_STATES for a in answers):
         return "Each checklist status is one of: " + ", ".join(CHECK_STATES)
-    answered = {_same(a["item"]) for a in answers}
-    left = [item for item in wanted if _same(item) not in answered]
+    answered = {same(a["item"]) for a in answers}
+    left = [item for item in wanted if same(item) not in answered]
     return "These checklist items have no answer (copy the item word for word): " + " | ".join(left) if left else ""
 
 
@@ -151,6 +151,15 @@ class Run:
         return read_json(self.folder / "status.json", {"state": "unknown"})
 
     @property
+    def pictures(self) -> Json:
+        """How many pictures the tester really opened. Its runner writes this down."""
+        return read_json(self.folder / "pictures.json", {})
+
+    def count_picture(self, is_open: bool) -> None:
+        key, known = "opened" if is_open else "failed", self.pictures
+        write_json(self.folder / "pictures.json", {**known, key: known.get(key, 0) + 1, "last": key})
+
+    @property
     def findings(self) -> List[Json]:
         return read_json(self.folder / "findings.json", [])
 
@@ -189,10 +198,12 @@ class Run:
         return number
 
     def _keep_checklist(self, answers: List[Json]) -> None:
-        dropped = {_same(a["item"]) for a in answers if a.get("status") == "dropped"}
+        if self.request.get("only_these"):
+            return  # the questions of an exam are not promises of the game
+        dropped = {same(a["item"]) for a in answers if a.get("status") == "dropped"}
         asked = [a["item"] for a in answers if a.get("status") != "dropped"]
         path = self.folder.parent / "checklist.json"
-        known = [i for i in read_json(path, []) if _same(i) not in dropped]
+        known = [i for i in read_json(path, []) if same(i) not in dropped]
         write_json(path, merge_checklist(known, asked))
 
     def finish(self, summary: Json) -> Json:
@@ -202,7 +213,8 @@ class Run:
             "verdict": verdict_for(str(summary.get("verdict", "")), findings, summary.get("checklist")),
             "finished": now_iso(),
             "request": self.request,
-            "summary": {k: v for k, v in summary.items() if k != "verdict"},
+            "summary": {k: v for k, v in summary.items() if k not in ("verdict", "is_blind")},
+            "is_blind": bool(summary.get("is_blind")),
             "findings": findings,
             "folder": str(self.folder),
         }

@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import slopydev_acp_client as acp  # noqa: E402
@@ -27,12 +27,13 @@ HERE = pathlib.Path(__file__).resolve().parent
 MASTER_PROMPT = HERE / "playtester" / "MASTER_PROMPT.md"
 MODEL, EFFORT = "gemini-4-neon", "high"
 START_TIMEOUT_S = 90.0
-GRACE_S = 180.0
+GRACE_S = 420.0  # for the step that was running when the time ended, the findings and the report
 MAX_REMINDERS = 3
 MAX_CHATS = 3
 MAX_MEMORY_CHARS = 12_000
 OUR_TOOLS = frozenset(server.TOOLS)
 READING = frozenset({"read", "search", "think"})
+PICTURE_ENDINGS = (".png", ".jpg", ".jpeg", ".webp")
 REMINDER = "You have not called `finish`, so there is no report yet. Go on testing if minutes are left. Otherwise call `finish` now."
 
 
@@ -71,6 +72,35 @@ def is_allowed(params: Json) -> bool:
     return kind in ("execute", "other") and servers - {""} == {"playtest"} and bool(names & OUR_TOOLS) and not has_command
 
 
+def watch_pictures(run: store.Run) -> Callable[[Json], None]:
+    """Keeps the tester's log, and counts whether it can open the pictures it is shown."""
+    def log(entry: Json) -> None:
+        run.log_agent(entry)
+        raw = entry.get("rawInput") if isinstance(entry.get("rawInput"), dict) else {}
+        is_picture = any(str(v).lower().endswith(PICTURE_ENDINGS) for v in raw.values())
+        if entry.get("kind") == "read" and is_picture and entry.get("status") in ("completed", "failed"):
+            run.count_picture(entry["status"] == "completed")
+    return log
+
+
+def checklist_words(request: Json) -> str:
+    """What matters now comes first: a session is too short to look at everything again."""
+    everything = request.get("checklist") or []
+    if request.get("only_these"):
+        return ("## The questions\nAnswer exactly these in `finish`, copied word for word, and add none. Reach each of them before you look closer at any.\n"
+                + "\n".join(f"- {c}" for c in everything))
+    first = {store.same(c) for c in request.get("first") or []}
+    now, old = [c for c in everything if store.same(c) in first], [c for c in everything if store.same(c) not in first]
+    rule = ("Answer each item in `finish`, copied word for word. Add what the wishes and notes below promise and this list leaves out.")
+    if not now:
+        return f"## The checklist: what this game is supposed to do\n{rule}\n" + ("\n".join(f"- {c}" for c in old) or "- (empty: write it yourself)")
+    parts = [f"## Test these first: what this build is about\n{rule}\n" + "\n".join(f"- {c}" for c in now)]
+    if old:
+        parts.append("## Must still work\nEarlier sessions confirmed these. Notice when one is broken, but spend no time on them before the list above is "
+                     "answered: `not_tested` is a fair answer here.\n" + "\n".join(f"- {c}" for c in old))
+    return "\n\n".join(parts)
+
+
 def user_wishes(project_dir: pathlib.Path) -> str:
     """What the user asked for in the newest saved chats, in their own words."""
     folder = project_dir / "Saved" / "InfHeartUnreal" / "Sessions"
@@ -95,8 +125,7 @@ def brief(run: store.Run, project_dir: pathlib.Path, minutes: float) -> str:
         f"You have {minutes:g} minutes. Project folder: {project_dir}",
         f"## What the builder says changed\n{request.get('what_changed') or 'Not said.'}",
         f"## What to look at first\n{request.get('focus') or 'The whole game.'}",
-        "## The checklist: what this game is supposed to do\nAnswer each item in `finish`, copied word for word. Add what the wishes and notes "
-        "below promise and this list leaves out.\n" + ("\n".join(f"- {c}" for c in request.get("checklist") or []) or "- (empty: write it yourself)"),
+        checklist_words(request),
         "## What the user asked for, in their own words (the later message wins)\n" + (user_wishes(project_dir) or "Nothing saved."),
         "## The game's own notes (its direction and plan)\n" + json.dumps(memory, ensure_ascii=False)[:MAX_MEMORY_CHARS],
     ]
@@ -107,7 +136,7 @@ def brief(run: store.Run, project_dir: pathlib.Path, minutes: float) -> str:
     if own.is_file():
         parts.append("## What the user wants from you in this project\n" + own.read_text(encoding="utf-8")[:MAX_MEMORY_CHARS])
     last = run.folder.parent / str(request.get("previous_run") or "none") / "report.md"
-    if last.is_file():
+    if last.is_file() and not request.get("only_these"):
         parts.append("## The report before this one. Check each fix, and list the result in `retest`\n" + last.read_text(encoding="utf-8")[:40_000])
     parts.append("Start with Pass 0 now. The controls and the goal are for you to find out.")
     return "\n\n".join(parts)
@@ -131,7 +160,7 @@ def open_session(agent: acp.Agent, args: argparse.Namespace, run: store.Run, dea
 def play(args: argparse.Namespace, run: store.Run) -> None:
     minutes = float(run.request.get("minutes", 15))
     deadline = time.time() + minutes * 60
-    agent = acp.Agent([args.agy or find_google_cli(), "acp"], pathlib.Path(args.project_dir), run.log_agent,
+    agent = acp.Agent([args.agy or find_google_cli(), "acp"], pathlib.Path(args.project_dir), watch_pictures(run),
                       run.folder / "tester_errors.txt", is_allowed, "Google's agent")
     try:
         session = open_session(agent, args, run, deadline)
@@ -172,10 +201,11 @@ def main() -> None:
         play(args, run)
         run.set_status("done")
     except Exception as exc:  # whoever asked is waiting for an answer, whatever went wrong
-        if not (run.folder / "report.json").exists():
-            untested = [f"The session broke off early: {exc}"]
-            run.finish({"verdict": "needs_work", "not_tested": untested})
-        run.set_status("failed", error=str(exc))
+        if (run.folder / "report.json").exists():
+            run.set_status("done", note=f"The report was handed in, but then: {exc}")
+        else:
+            run.finish({"verdict": "needs_work", "not_tested": [f"The session broke off early: {exc}"]})
+            run.set_status("failed", error=str(exc))
     finally:
         stop_the_game(args.url)
 

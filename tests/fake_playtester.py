@@ -33,6 +33,9 @@ def main():
                 (run.folder / "answer.json").write_text(sys.stdin.readline(), encoding="utf-8")
             if mode == "forgets" and prompts == 2 or mode == "good":
                 run.finish({"verdict": "pass"})
+            if mode == "hangs":
+                run.finish({"verdict": "pass"})
+                continue  # Google's program sometimes never says that it is done
             if mode == "dies":
                 sys.exit(1)
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})

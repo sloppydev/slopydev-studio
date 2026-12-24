@@ -55,3 +55,18 @@ def test_a_builder_that_opens_the_exam_is_noticed(tmp_path: pathlib.Path, path: 
     log = tmp_path / "log.jsonl"
     log.write_text(json.dumps({"what": "builder", "b_rawInput": {"file_path": path}}) + "\n", encoding="utf-8")
     assert benchmark.has_opened_exam(log) is is_seen
+
+
+def test_the_exam_asks_only_its_own_questions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = {}
+    monkeypatch.setattr(benchmark.producer_tools.Producer, "play_until_reported", lambda self, *args, **more: asked.update(more) or {"ok": 1})
+    monkeypatch.setattr(benchmark.editor_tools.Editor, "close", lambda self: None)
+    (tmp_path / "state.json").write_text(json.dumps({"deadline": 0, "tasks": []}), encoding="utf-8")
+    assert benchmark.hold_exam(tmp_path, tmp_path / "Game.uproject", tmp_path, ["Q1"], 25) == {"ok": 1} and asked == {"only_these": True}
+
+
+def test_results_of_the_old_exam_are_marked() -> None:
+    line = {"game": "brawler", "date": "2026-12-24T23:55:51", "version": "abc", "exam": 80, "critic_score": 8.5, "done": 1, "tasks": 4,
+            "hours": 7.35, "usage": {}, "builder": "claude"}
+    table = benchmark.show([line, {**line, "exam": 90, "exam_rules": benchmark.EXAM_RULES}])
+    assert "80*" in table and "90*" not in table and "* " in table.splitlines()[-1]

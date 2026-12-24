@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import slopydev_mcp_relay as relay  # noqa: E402
+import slopydev_playtest_screen as screen  # noqa: E402
 import slopydev_playtest_store as store  # noqa: E402
 
 Json = Dict[str, Any]
@@ -38,6 +39,11 @@ TEXT_FILES = frozenset({".cpp", ".h", ".cs", ".ini", ".py", ".json", ".md"})
 SKIPPED_FOLDERS = frozenset({"Intermediate", "Saved", "Binaries", "DerivedDataCache", ".git", "node_modules"})
 MAX_MATCHES = 50
 MAX_SEARCHED_BYTES = 1_000_000
+PICTURE_REMINDERS = 2
+REPORT_TIME_S = 240  # the tester needs one to two minutes for each step, and its report is the longest one
+PLAYING = frozenset({"start_game", "play", "watch", "warp", "turn", "click"})
+TIME_IS_UP = "The time for playing is up. Report what you still have with report_finding, then call finish at once. Not tested is a fair answer."
+PICTURES_TO_OPEN = 3
 
 
 class ToolError(RuntimeError):
@@ -161,6 +167,7 @@ class Playtest:
         self.project = project
         self.is_finished = False
         self.world_path = ""
+        self.picture_reminders = 0
 
     # --- playing ---
     def start_game(self, _: Json) -> Content:
@@ -219,6 +226,53 @@ class Playtest:
         self.run.log_step("warp", {"actor": name, **moved})
         return [text(moved), *self._look(f"After warping to {name}")]
 
+    # --- menus ---
+    def _screen(self) -> List[screen.Widget]:
+        return screen.game_screen(str(self.unreal.value(screen.TOOLSET, "Snapshot", {"ref": "", "maxDepth": screen.TREE_DEPTH})))
+
+    def read_screen(self, _: Json) -> Content:
+        """The words themselves, so that small print is not guessed from a picture."""
+        seen = self._screen()
+        self.run.log_step("read_screen", {"widgets": len(seen)})
+        return [text({"buttons": [w.text for w in seen if w.kind != "text"], "texts": list(dict.fromkeys(w.text for w in seen if w.kind == "text")),
+                      **({} if seen else {"note": "The game shows no widgets. Text that it draws in another way is only in the picture."})})]
+
+    def click(self, args: Json) -> Content:
+        """A real mouse click: it only arrives when nothing covers the button."""
+        wanted, seen = str(args.get("text", "")), self._screen()
+        target = screen.find(seen, wanted)
+        if target is None:
+            raise ToolError(f"There is no {wanted!r} on the game's screen. It shows: {', '.join(w.text for w in seen)[:800] or 'no widgets'}")
+        self.unreal.probe("resume()")
+        reason = self._press_button(target.ref)
+        cover = screen.window_in_the_way(reason, self.unreal.value(screen.TOOLSET, "Windows", {"action": "list"})) if reason else None
+        if cover:  # no player has a window of the editor in front of the game
+            reason = self._press_button_behind(target.ref, cover)
+        facts: Json = {"clicked": not reason, "button": target.text, **({"reason": reason} if reason else {})}
+        self.sleep(0.5)
+        self.run.log_step("click", facts)
+        if not self.unreal.value("EditorToolset.EditorAppToolset", "IsPIERunning", {}):
+            return [text({**facts, "game_ended": True, "log": self._new_log()})]
+        return [text(facts), *self._look(f"After clicking {target.text}")]
+
+    def _press_button(self, ref: str) -> str:
+        """Nothing when it was clicked, or else what was in the way."""
+        if self.unreal.value(screen.TOOLSET, "Click", {"ref": ref}):
+            return ""
+        return screen.refusal_reason(self.unreal.value(screen.TOOLSET, "LastRefusal", {})) or "Unreal gave no reason."
+
+    def _press_button_behind(self, ref: str, cover: Json) -> str:
+        """The editor's own windows always stay in front, so this one gets small for the length of the click."""
+        def resize(size: Json) -> None:
+            self.unreal.value(screen.TOOLSET, "Windows", {"action": "resize", "ref": cover["ref"], "width": size["width"], "height": size["height"]})
+
+        resize(screen.SMALL)
+        try:
+            self.sleep(0.3)
+            return self._press_button(ref)
+        finally:
+            resize(cover)
+
     # --- watching ---
     def watch(self, args: Json) -> Content:
         """Does one thing and measures every frame of it. Repeating the key is the spam test."""
@@ -243,7 +297,8 @@ class Playtest:
         self.unreal.probe("freeze()")
         why = str(args.get("why", ""))[:200]
         numbers = [self.run.save_shot(f["data"], str(f.get("mimeType", "")), f"{why} (frame {n + 1})") for n, f in enumerate(frames)]
-        facts = {"keys": keys, "presses_sent": len(pressed), "input": pressed[:1], "measured": measured, "frames": numbers, "log": self._new_log()}
+        facts = {"keys": keys, "presses_sent": len(pressed), "input": pressed[:1], "measured": measured, "frames": numbers, "log": self._new_log(),
+                 **self._time_help(), **self._picture_help(numbers[-1] if numbers else None)}
         self.run.log_step("watch", {"why": why, **facts})
         return [text(facts), *frames]
 
@@ -270,10 +325,21 @@ class Playtest:
         image = next((c for c in shot if c.get("type") == "image" and c.get("data")), None)
         number = self.run.save_shot(image["data"], str(image.get("mimeType", "")), note) if image else None
         left = max(0, round((self.deadline - time.time()) / 60, 1))
-        facts = {"screenshot": number, "state": state, "log": self._new_log(), "minutes_left": left}
+        facts = {"screenshot": number, "state": state, "log": self._new_log(), "minutes_left": left, **self._time_help(), **self._picture_help(number)}
         if left < 3:
             facts["hurry"] = "Report what you have proved and call finish now."
         return [text(facts), *([image] if image else [])]
+
+    def _time_help(self) -> Json:
+        left = self.deadline - time.time()
+        return {"time_is_short": "Stop testing now: report your findings and call finish."} if left < REPORT_TIME_S else {}
+
+    def _picture_help(self, number: Optional[int]) -> Json:
+        """The tester's program keeps pictures in a folder of its own, which now and then cannot be read. Ours always can."""
+        path = self.run.shot_path(number) if number else None
+        if not path or self.run.pictures.get("last") != "failed":
+            return {}
+        return {"picture_did_not_open": f"Open {path} instead. Then go on opening every new picture as usual."}
 
     def _picture(self, pixels: int) -> Content:
         arguments = {"world": {"refPath": self.world_path}, "maxResolution": pixels}
@@ -321,11 +387,18 @@ class Playtest:
         problem = store.ideas_problem(args.get("ideas"), needed)
         if problem:
             raise ToolError("Not finished. " + problem)
+        pictures = self.run.pictures
+        is_blind = bool(pictures.get("failed")) and not pictures.get("opened")
+        if is_blind and self.picture_reminders < PICTURE_REMINDERS:
+            self.picture_reminders += 1
+            files = [str(p) for p in sorted(self.run.shots.glob("*.*"))[:PICTURES_TO_OPEN]]
+            raise ToolError("Not finished. You have not seen one picture of this game, so you cannot judge how it looks. Open these files, look at the "
+                            f"game again where you need to, and correct the checklist: {' | '.join(files)}")
         try:
             self.stop_game({})
         except ToolError:
             pass  # the report matters more than a game that has already gone
-        report = self.run.finish(args)
+        report = self.run.finish({**args, "is_blind": is_blind})
         self.is_finished = True
         return [text({"verdict": report["verdict"], "findings": len(report["findings"]), "done": "The session is over. Stop here."})]
 
@@ -354,6 +427,13 @@ TOOLS: Dict[str, Tuple[str, Json]] = {
         "Gamepad_FaceButton_Bottom. Empty keys means wait. handled_ticks 0 means that the game did not react to the key.",
         schema({"moves": {"type": "array", "items": MOVE, "maxItems": MAX_MOVES}, "why": STR}, ("moves",)),
     ),
+    "click": (
+        "Click a button of a menu with the mouse, by the text on it. Use it for title, pause, victory and loss screens, besides the keys. "
+        "clicked false gives the reason: something of the game in the way is a fault a player has too, a window or panel of the Unreal editor is not. A player also needs to see the "
+        "mouse: check mouse_cursor_shown in the state.",
+        schema({"text": STR}, ("text",)),
+    ),
+    "read_screen": ("The exact words and buttons on the game's screen now. Use it to read menus, names and hints.", schema({})),
     "turn": ("Turn the camera. Use turn_degrees from nearby to face something.", schema({"right_degrees": NUM, "up_degrees": NUM})),
     "look": ("Screenshot, player state, what is nearby, and new log warnings.", schema({"note": STR})),
     "warp": ("Move the player next to an actor. Only for a place you could not reach by playing.", schema({"actor": STR}, ("actor",))),
@@ -410,6 +490,8 @@ def answer(message: Json, game: Playtest) -> Optional[Json]:
     try:
         if game.is_finished:
             raise ToolError("The session is over.")
+        if params["name"] in PLAYING and time.time() > game.deadline:
+            raise ToolError(TIME_IS_UP)
         return {**reply, "result": {"content": getattr(game, params["name"])(params.get("arguments") or {})}}
     except (ToolError, ValueError, TypeError) as exc:
         game.run.log_step("tool_error", {"tool": params["name"], "error": str(exc)[:1000]})

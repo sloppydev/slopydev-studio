@@ -97,6 +97,7 @@ def state() -> str:
         "world_path": world.get_path_name(),
         "paused_by_game": unreal.GameplayStatics.is_game_paused(world) and not _paused_by_us,
         "player": None,
+        "mouse_cursor_shown": bool(controller and controller.get_editor_property("show_mouse_cursor")),
     }
     if pawn is None or controller is None:
         return json.dumps({**report, "note": "There is no player pawn right now."})

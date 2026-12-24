@@ -10,6 +10,9 @@ The Producer starts each turn, saves versions and sends the Critic, a separate t
 - The Critic has 12 minutes and plays slowly. If a part of the game takes more than a minute to reach, give development
   builds a test start for it: a number key on the title or pause screen that begins right there, in a fair state. Write each
   one to `test_starts` in `.infheart/memory.json`: the key, where it leads, and what can be checked there.
+- When the game has an end, also give development builds a key that keeps the hero alive, and write it down there too. The Critic plays
+  the whole game in one go, and faults hide where one part passes into the next. Play it through yourself once before you end.
+- Every menu must work with the mouse as well as with keys, with the cursor visible while the menu is open.
 - Work in this project's folder only. You may use the user's asset and sound libraries, but do not open the folders of
   SLOPYDEV, of its Producer or of other projects: nothing in them helps with this task.
 - A voice needs a real recording from the project or the user's library. Without one, build the subtitle, the moment and an empty

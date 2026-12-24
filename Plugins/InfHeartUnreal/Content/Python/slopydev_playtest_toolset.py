@@ -74,7 +74,7 @@ class PlaytestCritic(unreal.ToolsetDefinition):
 
     @toolset_registry.tool_call
     @staticmethod
-    def request_playtest(what_changed: str, should_do: list[str], focus: str = "", minutes: int = 15) -> str:
+    def request_playtest(what_changed: str, should_do: list[str], focus: str = "", minutes: int = 15, only_these: bool = False) -> str:
         """Starts a playtest of the open level and returns its run_id at once. Save everything first. Then call
         wait_for_playtest and change nothing in the editor until it is done.
 
@@ -84,6 +84,7 @@ class PlaytestCritic(unreal.ToolsetDefinition):
                 avoids damage". Include what the user asked for. Items from earlier tests are kept and checked again.
             focus: What to look at first. Empty means the whole game.
             minutes: How long to play, from 5 to 45.
+            only_these: Check nothing but should_do, and leave out the items of earlier tests. For an exam of a finished game.
 
         Returns:
             JSON with the run_id, or the reason why the test cannot start.
@@ -99,9 +100,10 @@ class PlaytestCritic(unreal.ToolsetDefinition):
             return json.dumps({"error": "Save first, because a crash would lose this work.", "unsaved": unsaved[:20]})
         root = _root()
         previous = next((r for r in store.list_runs(root) if (root / r / "report.md").exists()), "")
-        checklist = store.merge_checklist(store.read_json(root / "checklist.json", []), list(should_do))
+        known = [] if only_these else store.read_json(root / "checklist.json", [])
+        checklist = store.merge_checklist(known, list(should_do))
         run = store.Run.create(root, {
-            "checklist": checklist,
+            "checklist": checklist, "first": list(should_do), "only_these": only_these,
             "what_changed": what_changed, "focus": focus, "minutes": max(MIN_MINUTES, min(MAX_MINUTES, minutes)),
             "level": unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_path_name(), "previous_run": previous,
         })

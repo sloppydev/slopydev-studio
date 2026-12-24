@@ -17,5 +17,7 @@ python benchmark/run.py report       # all results so far
 - Do not use the graphics card for other work during a run: the exam measures the frame rate too.
 
 **Exam score:** each of the 10 checks counts 10 points when it works, 5 when it works but in a lazy way, else 0.
+Since 25 December 2026 the Critic gets only these 10 questions. Before that it also had to check every promise of the plan in the same
+time (`exam_rules` is missing in those lines, and the table marks them with `*`): such a score can be too low, so do not compare them.
 A single run can be lucky. Do not trust a difference of less than about 10 points without a second run.
 Do not change a wish or an exam in `games.json`: add a new game instead, or the old results cannot be compared.

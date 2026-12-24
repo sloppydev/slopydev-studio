@@ -78,8 +78,8 @@ class Rehearsal(producer.Producer):
             (self.project / "Hero.uasset").write_text(f"turn {len(self.words)}")
         return "s1"
 
-    def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> dict:
-        self.told = what_changed
+    def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int, only_these: bool = False) -> dict:
+        self.told, self.asked = what_changed, [*getattr(self, "asked", []), {"should_do": should_do, "focus": focus, "minutes": minutes}]
         return self.reports.pop(0)
 
     def pause(self, seconds: float) -> None:
@@ -457,3 +457,90 @@ def test_a_test_ends_at_once_when_the_graphics_card_failed(make: Callable[..., R
     monkeypatch.setattr(producer, "WAIT_S", 0)
     assert producer.Producer.test(job, "x", [], "", 12) == {}
     assert run.status["state"] == "failed" and "graphics card" in job.test_problem
+
+
+TWO = {**PLAN, "tasks": [{"id": "whole", "title": "Whole game", "why": "w", "done_when": [DODGE, BLOCK], "is_whole_game": True},
+                         {"id": "look", "title": "Look", "why": "w", "done_when": ["The temple has torches"]}]}
+
+
+def test_the_critic_plays_the_whole_game_in_one_go_as_soon_as_it_exists(make: Callable[..., Rehearsal]) -> None:
+    whole, look = rules.new_tasks(TWO)
+    assert rules.WHOLE_PROMISE in whole["done_when"] and rules.WHOLE_PROMISE not in look["done_when"]
+    job = make([report({line: "works" for line in whole["done_when"]})], tasks=[whole], first_version="x")
+    job.finish_tasks()
+    assert job.asked[0]["minutes"] == producer.WHOLE_MINUTES and "in one go" in job.asked[0]["focus"]
+
+
+def test_what_two_tests_confirmed_is_added_up(make: Callable[..., Rehearsal]) -> None:
+    first = report({DODGE: "works", BLOCK: "not_tested"})
+    first["summary"]["checklist"][1]["why"] = "the block works, the sound was not reached"
+    job = make([first, report({BLOCK: "works"})], tasks=rules.new_tasks({**TWO, "tasks": [{**TWO["tasks"][0], "is_whole_game": False}]}), first_version="x")
+    job.finish_tasks()
+    assert job.state["tasks"][0]["state"] == "done" and len(job.words) == 1
+    assert job.asked[1]["should_do"] == [BLOCK] and "the sound was not reached" in job.asked[1]["focus"]
+
+
+def test_a_third_test_is_cheaper_than_building_again(make: Callable[..., Rehearsal]) -> None:
+    unsure = report({DODGE: "not_tested", BLOCK: "not_tested"})
+    job = make([unsure, unsure, report({DODGE: "works", BLOCK: "works"})],
+               tasks=rules.new_tasks({**TWO, "tasks": [{**TWO["tasks"][0], "is_whole_game": False}]}), first_version="x")
+    job.finish_tasks()
+    assert job.state["tasks"][0]["state"] == "done" and len(job.words) == 1
+
+
+def test_the_reasons_of_two_unfinished_tests_are_both_kept() -> None:
+    first, second = report({DODGE: "not_tested"}), report({DODGE: "not_tested"})
+    second["summary"]["checklist"][0]["why"] = "the roll was seen"
+    why = rules.together(first, second)["summary"]["checklist"][0]["why"]
+    assert "seen" in why and "the roll was seen" in why
+
+
+GATE = {"severity": "major", "title": "The chief is stuck behind the gate", "actual": "50 s", "recommended_fix": "open it"}
+
+
+def test_a_serious_fault_stays_on_the_list_when_its_task_is_given_up(make: Callable[..., Rehearsal]) -> None:
+    job = make([report({DODGE: "broken"}, 6, [GATE])] * 3 + [report({"This no longer happens: The chief is stuck behind the gate": "works", DODGE: "works"})],
+               tasks=rules.new_tasks(PLAN), first_version="x")
+    job.keep(first_version=job.saved.take("first"))
+    job.finish_tasks()
+    assert [(t["id"], t["state"]) for t in job.state["tasks"]] == [("dodge", "open"), ("repair-dodge", "done")]
+    assert "open it" in job.words[-1]
+
+
+def test_a_repair_that_fails_is_not_repaired_for_ever() -> None:
+    task = {**rules.new_tasks(PLAN)[0], "id": "repair-dodge"}
+    assert rules.repair_task(task, report({DODGE: "broken"}, 6, [GATE])) == {}
+
+
+def test_work_that_was_only_not_confirmed_needs_no_repair() -> None:
+    assert rules.repair_task(rules.new_tasks(PLAN)[0], report({DODGE: "not_tested"})) == {}
+
+
+def test_faults_in_an_accepted_version_reach_the_next_builder(make: Callable[..., Rehearsal]) -> None:
+    whole, look = rules.new_tasks({**TWO, "tasks": [{**TWO["tasks"][0], "is_whole_game": False}, TWO["tasks"][1]]})
+    job = make([report({DODGE: "works", BLOCK: "works"}, 6, [GATE]), report({look["done_when"][0]: "works"}, 6)], tasks=[whole, look])
+    job.keep(first_version=job.saved.take("first"))
+    job.finish_tasks()
+    assert "stuck behind the gate" in job.words[1]
+
+
+def test_a_promise_with_many_parts_must_be_split_but_never_stops_the_job(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    long = "The chief enters with a camera moment, a named bar, three attacks and " + "more " * 40
+    monkeypatch.setitem(PLAN, "tasks", [{"id": "chief", "title": "Chief", "why": "w", "done_when": [long]}])
+    assert "Split" in rules.plan_advice(PLAN) and rules.plan_problem(PLAN) == ""
+    job = make([])
+    job.plan()
+    assert len(job.words) == producer.PLAN_TRIES and job.state["tasks"][0]["id"] == "chief"
+
+
+def test_a_plan_with_several_tasks_names_the_one_that_makes_the_game_whole() -> None:
+    unnamed = {**TWO, "tasks": [{**t, "is_whole_game": False} for t in TWO["tasks"]]}
+    assert "is_whole_game" in rules.plan_advice(unnamed) and rules.plan_advice(TWO) == "" and rules.plan_advice(PLAN) == ""
+
+
+def test_a_critic_that_saw_no_pictures_is_not_believed(make: Callable[..., Rehearsal], tmp_path: pathlib.Path) -> None:
+    job, run = make([]), store.Run.create(tmp_path / "tests", {"minutes": 12})
+    store.write_json(run.folder / "report.json", {**report({DODGE: "works"}), "is_blind": True})
+    run.set_status("done")
+    job.editor.critic = lambda tool, _: {"folder": str(run.folder)}
+    assert producer.Producer.test(job, "x", [], "", 12) == {} and "pictures" in job.test_problem

@@ -10,6 +10,9 @@ import slopydev_playbook as playbook
 Json = Dict[str, Any]
 MAX_TASKS = 30
 MAX_ATTEMPTS = 3
+MAX_LINES = 8
+LONG_LINE = 170  # letters; a longer promise has several parts, and one test seldom confirms them all
+MAX_TESTS = 3  # of one build: testing again takes minutes, building again takes most of an hour
 SCORE_DROP = 1.0
 MIN_GAIN = 0.3
 MAX_POLISH_ROUNDS = 5
@@ -17,6 +20,10 @@ POLISH_PER_ROUND = 5
 IDEAS_PER_ROUND = 2  # new things may not crowd out repairs
 MIN_IMPACT = 3
 OPEN = ("lazy", "broken", "missing")
+SERIOUS = ("blocker", "major")
+REPAIR = "repair-"
+REPAIR_LINES = 4
+WHOLE_PROMISE = "The game can be played in one go from the title screen to its end: each part starts by itself after the one before, and nobody gets stuck"
 
 
 class Judgement(NamedTuple):
@@ -40,8 +47,8 @@ def plan_problem(plan: Any) -> str:
         if not isinstance(task, dict) or not task.get("title") or not re.fullmatch(r"[a-z0-9-]{2,60}", str(task.get("id"))):
             return "Each task needs a title and an id made of small letters, digits and dashes."
         lines = task.get("done_when")
-        if not isinstance(lines, list) or not 1 <= len(lines) <= 6 or not all(isinstance(x, str) and len(x) > 10 for x in lines):
-            return f"Task {task['id']} needs 1 to 6 done_when lines that a player can check."
+        if not isinstance(lines, list) or not 1 <= len(lines) <= MAX_LINES or not all(isinstance(x, str) and len(x) > 10 for x in lines):
+            return f"Task {task['id']} needs 1 to {MAX_LINES} done_when lines that a player can check."
     if len({t["id"] for t in plan["tasks"]}) != len(plan["tasks"]):
         return "Each task id may be used once."
     try:
@@ -51,8 +58,19 @@ def plan_problem(plan: Any) -> str:
     return ""
 
 
+def plan_advice(plan: Json) -> str:
+    """What would make a usable plan easier to confirm, or nothing. It is worth another try, but not the end of the job."""
+    long = [line for t in plan["tasks"] for line in t["done_when"] if len(line) > LONG_LINE]
+    if long:
+        return f"Split each promise that has several parts into lines of their own, at most {LONG_LINE} letters each: " + " | ".join(long)
+    if len(plan["tasks"]) > 1 and not any(t.get("is_whole_game") for t in plan["tasks"]):
+        return 'Mark the task after which the game can be played from its title screen to its end with "is_whole_game": true.'
+    return ""
+
+
 def new_tasks(plan: Json) -> List[Json]:
-    return [{"id": t["id"], "title": t["title"], "why": str(t.get("why", "")), "done_when": list(t["done_when"]), "state": "todo", "attempts": 0}
+    return [{"id": t["id"], "title": t["title"], "why": str(t.get("why", "")), "state": "todo", "attempts": 0,
+             "done_when": [*t["done_when"], *([WHOLE_PROMISE] if t.get("is_whole_game") else [])], "is_whole_game": bool(t.get("is_whole_game"))}
             for t in plan["tasks"]]
 
 
@@ -65,12 +83,18 @@ def _statuses(report: Json) -> Dict[str, Json]:
     return {same(c.get("item", "")): c for c in (report.get("summary") or {}).get("checklist") or []}
 
 
+def serious(report: Json) -> List[Json]:
+    """The blockers first, then the majors."""
+    return sorted((f for f in report.get("findings") or [] if f.get("severity") in SERIOUS), key=lambda f: SERIOUS.index(f["severity"]))
+
+
 def measure(report: Json) -> Json:
     """What a later version is compared with."""
     return {
         "score": score(report),
         "works": [k for k, c in _statuses(report).items() if c.get("status") == "works"],
         "blockers": sum(f.get("severity") == "blocker" for f in report.get("findings") or []),
+        "faults": [f"{f.get('title')}. Suggested: {f.get('recommended_fix', '')}"[:600] for f in serious(report)],
     }
 
 
@@ -109,9 +133,22 @@ def is_step_up(verdict: Judgement, report: Json, best: Json) -> bool:
 def together(first: Json, second: Json) -> Json:
     """Two tests of the same build: the second one fills in what the first did not get to, and may find more."""
     answers = _statuses(first)
-    answers.update({k: c for k, c in _statuses(second).items() if c.get("status") != "not_tested" or k not in answers})
+    for key, check in _statuses(second).items():
+        known = answers.get(key)
+        if known and check.get("status") == "not_tested":
+            is_open = known.get("status") == "not_tested"
+            check = {**known, "why": f"{known.get('why', '')} Later session: {check.get('why', '')}"} if is_open else known
+        answers = {**answers, key: check}
     summary = {**(first.get("summary") or {}), "checklist": list(answers.values())}
     return {**first, "summary": summary, "findings": [*(first.get("findings") or []), *(second.get("findings") or [])]}
+
+
+def what_is_left(report: Json, untested: List[str]) -> str:
+    """For the next test of the same build: what was confirmed in parts does not have to be done again."""
+    answers = _statuses(report)
+    lines = [f"- {line} | So far: {str(answers.get(same(line), {}).get('why') or 'no answer')[-700:]}" for line in untested]
+    return ("Only these, first of all. This is still the same build, so what an earlier session confirmed counts. Test only the part that is missing, and "
+            "when that part works too, the whole item works:\n" + "\n".join(lines))
 
 
 def is_enough(task: Json, verdict: Judgement) -> bool:
@@ -129,12 +166,29 @@ def next_task(tasks: List[Json]) -> Json:
 
 def polish_tasks(report: Json, round_number: int) -> List[Json]:
     """What the full playthrough still found, the worst first."""
-    order = {"blocker": 0, "major": 1}
-    found = sorted((f for f in report.get("findings") or [] if f.get("severity") in order), key=lambda f: order[f["severity"]])
-    wishes = [(f["title"], str(f.get("recommended_fix", "")), f"This no longer happens: {f['title']}") for f in found]
+    wishes = [(f["title"], str(f.get("recommended_fix", "")), f"This no longer happens: {f['title']}") for f in serious(report)]
     wishes += [(c["item"], str(c.get("why", "")), c["item"]) for c in _statuses(report).values() if c.get("status") in OPEN]
     return [{"id": f"polish-{round_number}-{n}", "title": title[:200], "why": why[:1500], "done_when": [line[:290]], "state": "todo", "attempts": 0}
             for n, (title, why, line) in enumerate(wishes[:POLISH_PER_ROUND], 1)]
+
+
+def repair_task(task: Json, report: Json) -> Json:
+    """The serious faults of a task that is given up, as a task of its own. Without it, nobody would come back to them."""
+    faults = serious(report)
+    if task["id"].startswith(REPAIR) or not faults:
+        return {}
+    causes = " | ".join(f"{f['title']}: {f.get('actual', '')} Suggested: {f.get('recommended_fix', '')}" for f in faults[:REPAIR_LINES])
+    return {"id": f"{REPAIR}{task['id']}"[:60], "title": f"Repair: {task['title']}", "state": "todo", "attempts": 0,
+            "done_when": [f"This no longer happens: {f['title']}"[:290] for f in faults[:REPAIR_LINES]],
+            "why": ("Only these faults, nothing new. The test may have been of a later version than the one you have, so look first whether each fault is "
+                    "there. " + causes)[:3000]}
+
+
+def after(tasks: List[Json], task_id: str, new: Json) -> List[Json]:
+    """The list with the new task right behind the named one, once."""
+    if not new or any(t["id"] == new["id"] for t in tasks):
+        return tasks
+    return [x for t in tasks for x in ([t, new] if t["id"] == task_id else [t])]
 
 
 def idea_tasks(report: Json, round_number: int, known: List[Json], limit: int) -> List[Json]:

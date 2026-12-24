@@ -30,7 +30,9 @@ START_TIMEOUT_S = 180
 TURN_TIMEOUT_S = 3 * 3600
 SILENCE_S = 45 * 60
 PLAN_TRIES = 3
-TASK_MINUTES, FULL_MINUTES = 12, 40
+TASK_MINUTES, WHOLE_MINUTES, FULL_MINUTES = 12, 20, 40
+WHOLE_FOCUS = ("First of all, play the game once in one go from the title screen to its end, without any test start: the faults hide where one part "
+               "passes into the next. A key that keeps the hero alive is allowed. After that: ")
 TEST_GRACE_S = 15 * 60
 LIMIT_WAIT_S = 30 * 60
 LIMIT_MARGIN_S = 60
@@ -201,16 +203,17 @@ class Producer:
             "## Design targets that hold for every game\n" + (playbook.FOLDER / "CORE.md").read_text(encoding="utf-8"),
         ])
         session = ""
-        for _ in range(PLAN_TRIES):
+        for number in range(PLAN_TRIES):
             session = self.turn(words, session)
             made = store.read_json(path, None)
             problem = rules.plan_problem(made)
-            if not problem:
+            is_last = number == PLAN_TRIES - 1
+            if not problem and (is_last or not rules.plan_advice(made)):
                 playbook.save_direction(self.project, made["direction"])
                 self.keep(title=str(made.get("title", "")), pitch=str(made.get("pitch", "")), tasks=rules.new_tasks(made))
                 self.log("planned", tasks=len(made["tasks"]))
                 return
-            words = f"The plan in .infheart/plan.json cannot be used: {problem} Write the file again."
+            words = f"The plan in .infheart/plan.json cannot be used yet: {problem or rules.plan_advice(made)} Write the file again."
         raise Stop("No usable plan was made. Nothing in the game was changed.")
 
     # ---- Testing ----
@@ -230,11 +233,12 @@ class Producer:
         self.log("rebuilt", problem=problem[:1000])
         return problem
 
-    def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int) -> Json:
+    def test(self, what_changed: str, should_do: List[str], focus: str, minutes: int, only_these: bool = False) -> Json:
         """A report of the Critic, or nothing when it could not play. `test_problem` says why."""
         self.check_limits()
         self.test_problem = ""
-        answer = self.editor.critic("request_playtest", {"what_changed": what_changed[:3000], "should_do": should_do, "focus": focus, "minutes": minutes})
+        answer = self.editor.critic("request_playtest", {"what_changed": what_changed[:3000], "should_do": should_do, "focus": focus, "minutes": minutes,
+                                                          **({"only_these": True} if only_these else {})})
         if "folder" not in answer:
             self.test_problem = str(answer)
             self.log("test_refused", answer=answer)
@@ -256,6 +260,9 @@ class Producer:
         report = store.read_json(run.folder / "report.json", {}) if run.status.get("state") == "done" else {}
         self.test_problem = "" if report else str(run.status.get("error", ""))
         self.log("tested", run=run.run_id, state=run.status.get("state"), verdict=report.get("verdict"), score=rules.score(report))
+        if report.get("is_blind"):
+            self.test_problem = "The Critic could not open its pictures, so its verdict does not count."
+            return {}
         return report
 
     @staticmethod
@@ -276,6 +283,8 @@ class Producer:
             f"## The game\n{self.state.get('title')}: {self.state.get('pitch')}\nThe user's own words: {self.state['wish']}",
             f"## Your task\n{task['title']}\nWhy: {task['why']}\nIt is done when the Critic confirms each of these:\n" + "\n".join(f"- {d}" for d in task["done_when"]),
             "## Already done, and must keep working\n" + ("\n".join(f"- {d}" for d in done) or "- Nothing yet."),
+            "## Faults that the Critic still sees in this version. Repair them along with your task\n"
+            + ("\n".join(f"- {f}" for f in self.state["best"].get("faults") or []) or "- None that is known."),
             "## Design targets of this game\n" + playbook.for_project(self.project),
             f"## If Unreal crashes\nRead the newest folder in Saved/Crashes, fix the cause, and start it again with:\n{self.editor.command_line()}",
         ])
@@ -286,7 +295,7 @@ class Producer:
     def work_on(self, task: Json) -> None:
         """Builds, tests and judges until the task is confirmed. What a stop needs to go on is kept after each step."""
         feedback, session, was_worse = task.get("feedback", ""), task.get("session", ""), task.get("was_worse", False)
-        is_built = task.get("is_built", False)
+        is_built, report = task.get("is_built", False), {}  # type: bool, Json
         for attempt in range(task["attempts"] + 1, rules.MAX_ATTEMPTS + 1):
             self.keep(doing=f"Building: {task['title']} (attempt {attempt})")
             self.editor.ensure_up()
@@ -314,28 +323,31 @@ class Producer:
             else:
                 was_worse = verdict.is_worse
             self.note(task, feedback=feedback, session=session, was_worse=was_worse)
-        self.give_up(task, was_worse, feedback)
+        self.give_up(task, was_worse, feedback, report)
 
     def examine(self, task: Json) -> Tuple[rules.Judgement, Json]:
         """The Critic's judgement. What it did not get to is tested once more before anyone builds again."""
         self.keep(doing=f"The Critic is playing: {task['title']}")
-        report = self.play_until_reported(f"Task: {task['title']}.", task["done_when"], task["title"], TASK_MINUTES)
+        what, is_whole = f"Task: {task['title']}.", bool(task.get("is_whole_game"))
+        report = self.play_until_reported(what, task["done_when"], (WHOLE_FOCUS if is_whole else "") + task["title"], WHOLE_MINUTES if is_whole else TASK_MINUTES)
         verdict = rules.judge(task, report, self.state["best"])
-        if verdict.untested and not verdict.reasons:
+        for number in range(1, rules.MAX_TESTS):
+            if verdict.reasons or not verdict.untested or (number > 1 and rules.is_enough(task, verdict)):
+                break
             self.keep(doing=f"The Critic is testing what it did not get to: {task['title']}")
-            report = rules.together(report, self.play_until_reported(
-                f"Task: {task['title']}.", task["done_when"], "Only these, first of all: " + " | ".join(verdict.untested), TASK_MINUTES))
+            again = self.play_until_reported(what, verdict.untested, rules.what_is_left(report, verdict.untested), TASK_MINUTES)
+            report = rules.together(report, again)
             verdict = rules.judge(task, report, self.state["best"])
         self.log("judged", task=task["id"], passed=verdict.is_passed, worse=verdict.is_worse, reasons=verdict.reasons, untested=verdict.untested)
         return verdict, report
 
-    def play_until_reported(self, what: str, should_do: List[str], focus: str, minutes: int) -> Json:
+    def play_until_reported(self, what: str, should_do: List[str], focus: str, minutes: int, only_these: bool = False) -> Json:
         failures = 0
         while failures < MAX_FAILURES_IN_A_ROW:
             self.editor.ensure_up()
             self.editor.save()  # also ends a game that something left running
             built = "" if self.editor.has_unbuilt_code() else BUILT
-            report = self.test(f"{what} {built}\nThe builder's words: {self.state.get('last_words', '')}", should_do, focus, minutes)
+            report = self.test(f"{what} {built}\nThe builder's words: {self.state.get('last_words', '')}", should_do, focus, minutes, only_these)
             if report:
                 return report
             if turn_result.is_limit(self.test_problem):
@@ -367,12 +379,13 @@ class Producer:
         self.log("version_saved", name=name, task=task["id"], score=best["score"], label=label)
         return name
 
-    def give_up(self, task: Json, was_worse: bool, why: str) -> None:
-        """Three tries are enough. The rest of the game should not wait for one task."""
+    def give_up(self, task: Json, was_worse: bool, why: str, report: Json) -> None:
+        """Three tries are enough. The rest of the game should not wait for one task, but a serious fault gets a task of its own."""
         if was_worse:
             self.go_back()
-        self.keep(tasks=rules.updated(self.state["tasks"], task["id"], state="open", open_because=why[:3000]))
-        self.log("given_up", task=task["id"])
+        repair = rules.repair_task(task, report) if report else {}
+        self.keep(tasks=rules.after(rules.updated(self.state["tasks"], task["id"], state="open", open_because=why[:3000]), task["id"], repair))
+        self.log("given_up", task=task["id"], repair=repair.get("done_when", []))
 
     def go_back(self, name: str = "") -> None:
         name = name or self.state["best"].get("snapshot") or self.state["first_version"]
