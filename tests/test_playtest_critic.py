@@ -37,6 +37,7 @@ SUMMARY = {"verdict": "pass", "first_impression": "ok", "direction": "ok", "what
 class FakeUnreal(server.Unreal):
     def __init__(self) -> None:
         self.calls: List[str] = []
+        self.views: List[Dict[str, Any]] = []
         self.is_playing = False
 
     def call(self, toolset: str, tool: str, arguments: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -47,6 +48,8 @@ class FakeUnreal(server.Unreal):
         if tool in ("StartPIE", "StopPIE"):
             self.is_playing = tool == "StartPIE"
         value: Any = {"IsPIERunning": self.is_playing, "execute_python": '{"ok": true}'}.get(tool)
+        if "probe.face(" in script:
+            value = json.dumps(self.views.pop(0) if len(self.views) > 1 else self.views[0])
         if tool == "ApplyInput":
             value = {"entries": [{"heldTicks": 60, "handledTicks": 0, "mappedTo": "", "bHasHandler": False} for _ in arguments["request"]["entries"]]}
         return [{"type": "text", "text": json.dumps({"returnValue": value})}]
@@ -307,3 +310,66 @@ def test_extra_arms_are_not_taken_for_the_body(watch: Any) -> None:
     arms = mock.Mock(**{"get_num_bones.return_value": 198, "get_anim_instance.return_value": None})
     body = mock.Mock(**{"get_num_bones.return_value": 198})
     assert watch.body_of([arms, body]) is body and watch.body_of([]) is None
+
+
+def view(enemies: int = 0, distance: float = 1.0, **more: Any) -> Dict[str, Any]:
+    return {"paused": False, "has_player": True, "cursor": False, "enemies": enemies, "name": "Raider", "distance_m": distance, **more}
+
+
+@pytest.fixture
+def fighter(run: store.Run, tmp_path: pathlib.Path) -> server.Playtest:
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    def clock() -> float:
+        now[0] += 0.05
+        return now[0]
+
+    return server.Playtest(FakeUnreal(), run, server.LogTail(tmp_path), time.time() + 600, sleep=sleep, clock=clock)
+
+
+def told(reply: Dict[str, Any]) -> Dict[str, Any]:
+    return json.loads(reply["content"][0]["text"])
+
+
+def test_a_whole_wave_is_fought_in_one_step(fighter: server.Playtest, run: store.Run) -> None:
+    fighter.unreal.views = [view(3, 6.0), view(3), view(2), view(2), view(1), view(0)]
+    done = told(call(fighter, "fight", attack_keys=["LeftMouseButton"], seconds=40, wait_for_more_seconds=3, why="wave one"))
+    assert done["ended"] == "no enemies left" and done["blows"] == 4
+    assert [e["enemies"] for e in done["enemies_over_time"]] == [3, 2, 1, 0]
+    assert fighter.unreal.calls.index("resume()") < len(fighter.unreal.calls) - fighter.unreal.calls[::-1].index("freeze()")
+
+
+def test_the_fight_goes_on_with_the_next_wave(fighter: server.Playtest) -> None:
+    fighter.unreal.views = [view(1), *[view(0)] * 10, view(5), view(0)]
+    done = told(call(fighter, "fight", attack_keys=["J", "K"], seconds=40, why="to the next wave"))
+    assert [e["enemies"] for e in done["enemies_over_time"]] == [1, 0, 5, 0] and done["blows"] == 2
+
+
+@pytest.mark.parametrize("last, ending", [
+    (view(cursor=True), "a menu or another screen came up"), (view(paused=True), "a menu or another screen came up"),
+    (view(has_player=False), "the player is gone"), (view(2), "time over"),
+])
+def test_the_fight_stops_when_the_game_wants_something_else(fighter: server.Playtest, last: Dict[str, Any], ending: str) -> None:
+    fighter.unreal.views = [view(1), last]
+    assert told(call(fighter, "fight", attack_keys=["J"], seconds=20, why="to the end"))["ended"] == ending
+
+
+def test_a_fight_that_is_too_long_is_refused_with_the_limits(fighter: server.Playtest) -> None:
+    fighter.unreal.views = [view(1)]
+    assert "45" in json.dumps(call(fighter, "fight", attack_keys=["J"], seconds=300, why="all of it"))
+
+
+def test_an_update_of_slopydev_counts_from_the_next_start_of_the_game(run: store.Run, tmp_path: pathlib.Path) -> None:
+    scripts: List[str] = []
+    unreal = FakeUnreal()
+    seen = unreal.call
+    unreal.call = lambda s, t, a: scripts.append((a.get("script") or {}).get("content", "")) or seen(s, t, a)  # type: ignore[method-assign]
+    call(server.Playtest(unreal, run, server.LogTail(tmp_path), time.time() + 600, sleep=lambda _: None), "start_game")
+    assert "importlib.reload(probe)" in next(s for s in scripts if "prepare()" in s)
+
+
+def test_the_critic_is_told_how_to_reach_the_end_in_time() -> None:
+    assert "`fight`" in MASTER and "half of your time" in MASTER and "own pause menu" in MASTER

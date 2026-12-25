@@ -10,7 +10,7 @@ TOOLSET = "SlateInspectorToolset.SlateInspectorToolset"
 TREE_DEPTH = 80
 SMALL = {"width": 32, "height": 24}  # a window of the editor while the mouse clicks past it
 COVERED_BY = re.compile(r"in window '(?P<title>.*?)', not to ")
-LINE = re.compile(r'^(?P<indent> *)(?P<kind>[a-z]+)(?: "(?P<text>.*)")?(?: \[[a-z ]+\])* \[pos=-?\d+,-?\d+ size=(?P<width>\d+),(?P<height>\d+)\] \[ref=(?P<ref>\w+)\]')
+LINE = re.compile(r'^(?P<indent> *)(?P<kind>[a-z]+)(?: "(?P<text>.*)")?(?: \[[a-z ]+\])* \[pos=-?\d+,-?\d+ size=(?P<width>\d+),(?P<height>\d+)\](?: \[[a-z]+=[^\]]*\])*? \[ref=(?P<ref>\w+)\]')
 
 
 class Widget(NamedTuple):

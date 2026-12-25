@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "Plugins" / "InfHeartUnreal" / "Content" / "Bridge"))
 import slopydev_editor as editor_tools  # noqa: E402
+import slopydev_editor_address as address  # noqa: E402
 
 
 @pytest.fixture
@@ -107,3 +108,22 @@ def test_whether_unreal_answers_is_known_within_a_minute(editor: editor_tools.Ed
     waits: List[float] = []
     monkeypatch.setattr(editor_tools.server.Unreal, "connect", lambda url, timeout: waits.append(timeout) or (_ for _ in ()).throw(OSError("timed out")))
     assert not editor.answers() and waits == [editor_tools.ANSWER_TIMEOUT_S]
+
+
+def test_unreal_is_started_on_the_address_that_the_producer_talks_to(tmp_path: pathlib.Path) -> None:
+    editor = editor_tools.Editor(tmp_path, tmp_path / "game.uproject", "http://127.0.0.1:8015/mcp", lambda: False)
+    assert "-ModelContextProtocolPort=8015" in editor.command() and "-ModelContextProtocolPort=8015" in editor.command_line()
+
+
+def test_each_unreal_knows_its_own_address(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "ue59_12.json").write_text('{"mcp_url": "http://127.0.0.1:8001/mcp"}', encoding="utf-8")
+    (tmp_path / "ue59_13.json").write_text("{broken", encoding="utf-8")
+    assert address.own_url(12, tmp_path) == "http://127.0.0.1:8001/mcp"
+    assert address.own_url(13, tmp_path) == address.own_url(14, tmp_path) == address.DEFAULT_URL
+
+
+def test_the_critic_and_the_producer_use_the_address_of_their_own_unreal() -> None:
+    python = pathlib.Path(__file__).resolve().parents[1] / "Plugins/InfHeartUnreal/Content/Python"
+    for name in ("slopydev_playtest_toolset.py", "slopydev_producer_toolset.py"):
+        text = (python / name).read_text(encoding="utf-8")
+        assert "address.own_url()" in text and "8000" not in text

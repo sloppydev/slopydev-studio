@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import slopydev_mcp_relay as relay  # noqa: E402
+import slopydev_playtest_fight as fighting  # noqa: E402
 import slopydev_playtest_screen as screen  # noqa: E402
 import slopydev_playtest_store as store  # noqa: E402
 
@@ -41,7 +42,7 @@ MAX_MATCHES = 50
 MAX_SEARCHED_BYTES = 1_000_000
 PICTURE_REMINDERS = 2
 REPORT_TIME_S = 240  # the tester needs one to two minutes for each step, and its report is the longest one
-PLAYING = frozenset({"start_game", "play", "watch", "warp", "turn", "click"})
+PLAYING = frozenset({"start_game", "play", "fight", "watch", "warp", "turn", "click"})
 TIME_IS_UP = "The time for playing is up. Report what you still have with report_finding, then call finish at once. Not tested is a fair answer."
 PICTURES_TO_OPEN = 3
 
@@ -85,8 +86,9 @@ class Unreal:
             return text
         return parsed.get("returnValue", parsed) if isinstance(parsed, dict) else parsed
 
-    def probe(self, call: str) -> Json:
-        script = f"import {PROBE} as probe\nprobe.{call}"
+    def probe(self, call: str, is_fresh: bool = False) -> Json:
+        """`is_fresh` loads the file again: SLOPYDEV may have been updated while Unreal was open."""
+        script = f"import {PROBE} as probe\n" + ("import importlib\nimportlib.reload(probe)\n" if is_fresh else "") + f"probe.{call}"
         raw = self.value(PYTHON_TOOLSET, "execute_python", {"script": {"content": script, "language": "Python"}})
         try:
             return json.loads(raw) if isinstance(raw, str) else raw
@@ -162,9 +164,10 @@ class Playtest:
     """The tools, for one run."""
 
     def __init__(self, unreal: Unreal, run: store.Run, log: LogTail, deadline: float,
-                 sleep: Callable[[float], None] = time.sleep, project: Optional[pathlib.Path] = None) -> None:
+                 sleep: Callable[[float], None] = time.sleep, project: Optional[pathlib.Path] = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self.unreal, self.run, self.log, self.deadline, self.sleep = unreal, run, log, deadline, sleep
-        self.project = project
+        self.project, self.clock = project, clock
         self.is_finished = False
         self.world_path = ""
         self.picture_reminders = 0
@@ -173,7 +176,7 @@ class Playtest:
     def start_game(self, _: Json) -> Content:
         if self.unreal.value("EditorToolset.EditorAppToolset", "IsPIERunning", {}):
             raise ToolError("The game is already running. Call stop_game first to start again.")
-        self.unreal.probe("prepare()")
+        self.unreal.probe("prepare()", is_fresh=True)
         self.unreal.value("EditorToolset.EditorAppToolset", "StartPIE", {"options": {"warmupSeconds": 2}})
         self.run.log_step("start_game", {})
         return self._look("The game has just started")
@@ -192,6 +195,25 @@ class Playtest:
         note = str(args.get("why", ""))[:200]
         self.run.log_step("play", {"why": note, "moves": results})
         return [text({"moves": results}), *self._look(note or "After moving")]
+
+    def fight(self, args: Json) -> Content:
+        """Many blows in one step, so that a session reaches the end of a long game."""
+        try:
+            plan = fighting.plan(args)
+        except (TypeError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
+        frames: List[Json] = []
+
+        def picture() -> None:
+            frames.extend(c for c in self._picture(FRAME_PIXELS) if c.get("type") == "image" and c.get("data"))
+
+        self.unreal.probe("resume()")
+        done = fighting.fight(plan, lambda target: self.unreal.probe(f"face({target!r})"), self._press, picture, self.sleep, self.clock)
+        why = str(args.get("why", ""))[:200]
+        after = self._look(why or "After the fight")
+        numbers = [self.run.save_shot(f["data"], str(f.get("mimeType", "")), f"{why} (fight {n + 1})") for n, f in enumerate(frames)]
+        self.run.log_step("fight", {"why": why, **done, "frames": numbers})
+        return [text({**done, "frames": numbers}), *frames, *after]
 
     def _press(self, keys: List[str], seconds: float) -> Json:
         if not keys:
@@ -426,6 +448,14 @@ TOOLS: Dict[str, Tuple[str, Json]] = {
         "Unreal key names: W A S D SpaceBar LeftShift LeftControl E Q R Tab Enter Escape LeftMouseButton RightMouseButton "
         "Gamepad_FaceButton_Bottom. Empty keys means wait. handled_ticks 0 means that the game did not react to the key.",
         schema({"moves": {"type": "array", "items": MOVE, "maxItems": MAX_MOVES}, "why": STR}, ("moves",)),
+    ),
+    "fight": (
+        "Fight on your own for up to 45 seconds in one step: turns to the nearest living character, walks up and strikes, again and again, and "
+        "waits for the next wave. Stops when a menu comes up, the player is gone or nobody is left. Use it to get through every fight after the "
+        "first one: play and watch are far too slow for that. It does not dodge or block. attack_keys are pressed one after the other. "
+        "Give target, a part of a name, when not everybody is an enemy.",
+        schema({"attack_keys": LIST, "seconds": NUM, "gap_seconds": NUM, "wait_for_more_seconds": NUM, "forward_key": STR, "target": STR, "why": STR},
+               ("attack_keys", "seconds", "why")),
     ),
     "click": (
         "Click a button of a menu with the mouse, by the text on it. Use it for title, pause, victory and loss screens, besides the keys. "

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -17,10 +16,10 @@ import unreal
 _BRIDGE = pathlib.Path(__file__).resolve().parents[1] / "Bridge"
 if str(_BRIDGE) not in sys.path:
     sys.path.append(str(_BRIDGE))
+import slopydev_editor_address as address  # noqa: E402
 import slopydev_playtest_probe as probe  # noqa: E402
 import slopydev_playtest_store as store  # noqa: E402
 
-DEFAULT_URL = "http://127.0.0.1:8000/mcp"
 MIN_MINUTES, MAX_MINUTES = 5, 45
 MAX_WAIT_S = 240
 POLL_S = 2.0
@@ -111,7 +110,7 @@ class PlaytestCritic(unreal.ToolsetDefinition):
         with (run.folder / "runner_errors.txt").open("wb") as errors:
             process = subprocess.Popen(  # noqa: S603
                 [unreal.get_interpreter_executable_path(), "-u", str(_BRIDGE / "slopydev_playtest_runner.py"),
-                 "--project-dir", project, "--url", os.environ.get("SLOPYDEV_MCP_URL", DEFAULT_URL), "--run", str(run.folder)],
+                 "--project-dir", project, "--url", address.own_url(), "--run", str(run.folder)],
                 stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, creationflags=subprocess.CREATE_NO_WINDOW,
             )
         run.set_status("starting", pid=process.pid)

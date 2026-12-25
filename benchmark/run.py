@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import filecmp
 import json
 import os
@@ -11,7 +12,7 @@ import re
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "Plugins" / "InfHeartUnreal"
@@ -25,9 +26,10 @@ import slopydev_snapshots as snapshots  # noqa: E402
 Json = Dict[str, Any]
 HERE = pathlib.Path(__file__).resolve().parent
 RESULTS = HERE / "results.jsonl"
-URL = "http://127.0.0.1:8000/mcp"
+URL = "http://127.0.0.1:8015/mcp"  # not 8000, which the user's own Unreal takes when it is opened during a run
 POINTS = {"works": 10, "lazy": 5}
 EXAM_TIME_S = 3 * 3600
+RUNS = pathlib.Path("Saved") / "InfHeartUnreal" / "Producer"
 EXAM_RULES = 2  # 1: the Critic also had to check every promise of the plan in the same minutes. 2: only the ten questions.
 EXAM_WORDS = ("This is an exam of a finished game that you have not seen before. Judge each given item by its own words only: what the "
               "game's notes and plan promise besides belongs in your findings, and does not lower the item.")
@@ -129,28 +131,52 @@ def result_of(game: str, args: argparse.Namespace, state: Json, exam: Json, repo
         "exam": exam["score"], "exam_rules": EXAM_RULES, "untested": exam["untested"], "checks": exam["checks"], "critic_score": rules.score(report),
         "findings": {s: sum(f.get("severity") == s for f in report.get("findings") or []) for s in ("blocker", "major", "minor")},
         "tasks": len(tasks), "done": sum(t["state"] == "done" for t in tasks), "attempts": sum(t["attempts"] for t in tasks),
-        "hours": round((time.time() - started) / 3600, 2), "building_h": round(state.get("building_s", 0) / 3600, 2),
+        "hours": round((time.time() - started) / 3600, 2), "breaks": state.get("breaks", 0), "building_h": round(state.get("building_s", 0) / 3600, 2),
         "testing_h": round(state.get("testing_s", 0) / 3600, 2), "waited_h": round(state.get("waited_s", 0) / 3600, 2),
         "has_seen_exam": has_seen_exam, "usage": state.get("usage") or {}, "ending": state.get("ending"),
     }
 
 
+def begin(game: str, args: argparse.Namespace, book: Json) -> Tuple[pathlib.Path, pathlib.Path]:
+    uproject = make_project(args.into, game)
+    folder = uproject.parent / RUNS / time.strftime("%Y%m%d-%H%M%S")
+    folder.mkdir(parents=True)
+    store.write_json(folder / "state.json", {
+        "wish": book["games"][game]["wish"], "builder": args.builder, "model": args.model, "effort": args.effort,
+        "deadline": time.time() + (args.hours or book["hours"]) * 3600, "is_waiting_free": True, "started": store.now_iso(),
+        "tasks": [], "best": {}, "scores": []})
+    return uproject, folder
+
+
+def resume(project: pathlib.Path) -> Tuple[pathlib.Path, pathlib.Path]:
+    """Goes on with a run that broke off. It gets the hours that it had left, no more."""
+    uproject, folder = next(project.glob("*.uproject"), None), next(iter(sorted((project / RUNS).glob("*/state.json"), reverse=True)), None)
+    if not uproject or not folder:
+        raise CannotRun(f"There is no run in {project}.")
+    state = store.read_json(folder, {})
+    if state.get("state") != "failed":
+        raise CannotRun("Only a run that broke off can go on.")
+    ended = datetime.datetime.fromisoformat(state["updated"]).timestamp()
+    store.write_json(folder, {**state, "deadline": time.time() + max(0.0, state["deadline"] - ended), "breaks": state.get("breaks", 0) + 1,
+                              "paused_s": round(state.get("paused_s", 0) + time.time() - ended)})
+    return uproject, folder.parent
+
+
 def run_game(game: str, args: argparse.Namespace, book: Json) -> Json:
     engine = find_engine()
     check_ready(engine)
-    uproject = make_project(args.into, game)
-    folder = uproject.parent / "Saved" / "InfHeartUnreal" / "Producer" / time.strftime("%Y%m%d-%H%M%S")
-    folder.mkdir(parents=True)
-    started, hours = time.time(), args.hours or book["hours"]
-    store.write_json(folder / "state.json", {
-        "wish": book["games"][game]["wish"], "builder": args.builder, "model": args.model, "effort": args.effort,
-        "deadline": started + hours * 3600, "is_waiting_free": True, "started": store.now_iso(), "tasks": [], "best": {}, "scores": []})
+    uproject, folder = resume(args.resume) if args.resume else begin(game, args, book)
+    before = store.read_json(folder / "state.json", {})
+    started = datetime.datetime.fromisoformat(before["started"]).timestamp() + before.get("paused_s", 0)
     print(f"Project: {uproject}\nProgress: {folder / 'log.jsonl'}", flush=True)
     with (folder / "producer_errors.txt").open("ab") as errors:
         subprocess.run([sys.executable, "-u", str(PLUGIN / "Content/Bridge/slopydev_producer.py"), "--folder", str(folder), "--uproject", str(uproject),
                         "--engine", str(engine), "--url", URL], stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, check=False)
     state = store.read_json(folder / "state.json", {})
-    print(f"The Producer ended: {state.get('ending')}\nThe exam begins.", flush=True)
+    print(f"The Producer ended: {state.get('ending')}", flush=True)
+    if state.get("state") == "failed":  # no exam: the game is not finished, and the run can go on
+        raise CannotRun(f"The run broke off, and nothing was written to the results. Go on with:\npython benchmark/run.py {game} --resume \"{uproject.parent}\"")
+    print("The exam begins.", flush=True)
     report = hold_exam(folder, uproject, engine, book["games"][game]["exam"], args.exam_minutes or book["exam_minutes"])
     result = result_of(game, args, state, score_exam(book["games"][game]["exam"], report), report, started, has_opened_exam(folder / "log.jsonl"))
     if not args.is_trial:
@@ -198,6 +224,7 @@ def main() -> int:
     parser.add_argument("--model", default="claude-opus-5-6")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--hours", type=float, default=0.0, help="shorter than the standard, for a trial")
+    parser.add_argument("--resume", type=pathlib.Path, help="the project folder of a run that broke off")
     parser.add_argument("--exam-minutes", type=int, default=0)
     args = parser.parse_args()
     args.is_trial = bool(args.hours or args.exam_minutes)

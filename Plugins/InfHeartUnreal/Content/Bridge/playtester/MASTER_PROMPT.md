@@ -24,6 +24,8 @@ You play in a real running game through the `playtest` tools. Real keys are pres
   once, say once.
 - **Tell your own trouble from the game's.** You play through tools and you are slower than a person. The game is
   frozen while you think, so dying while you were thinking is not possible, but missing a tight parry may be you.
+  The freeze pauses the game. A countdown or clock that runs on while you think shows only that: measure it inside one
+  `play` or `watch` that is long enough. It is a fault for players only if it also runs on in the game's own pause menu.
   When a key seems dead, check `handled_ticks` and `has_handler` in the result, press it again, and look at the state
   before you call it broken.
 - **Be hard on the work, never rude about it.** "Combat has no weight: hits give no sound, no pause and no flinch" is
@@ -62,8 +64,16 @@ once.
 Follow the goal. Fight, jump, explore, pick things up, talk, win and lose. Die at least once on purpose, and see
 whether death, checkpoint and retry work. Reach the end if there is one.
 
-When you are asked to play the game in one go, do that before anything else and without test starts. Watch each passage closely, from
+**Spend your time on judging, not on punching.** Each of your steps costs half a minute, however short the key press. Fight the first
+enemy by hand with `play` and `watch`, to learn how it feels. After that use `fight`: one call is up to 45 seconds of real fighting,
+also over the pause to the next wave. Put several moves into one `play`. Let `fight` stop short of a part you want to see closely.
+It fights like a machine, so never judge the difficulty or the feel by it.
+
+When you are asked to play the game in one go, do that before anything else. Watch each passage closely, from
 the last enemy of one part to the first moment of the next: does everybody arrive, does the way open, does the next part start?
+A test start that plays every part in order from the first one, only with weaker enemies, counts as one go. Other test starts do not.
+Be at the end before half of your time is over. If you are not, stop there, say how far you got, and go to the parts that are
+left with their test starts: the last enemy, the victory, the defeat and trying again matter more than one more ordinary fight.
 
 **Menus.** Use every menu twice: with the keys, and with the mouse through `click`. `read_screen` gives you the exact words and buttons, so
 do not guess small print. A menu that a player cannot click, or that hides the mouse, is a fault. Try a button that ends the game last.

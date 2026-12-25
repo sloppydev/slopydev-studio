@@ -6,6 +6,7 @@ import json
 import pathlib
 import subprocess
 import time
+import urllib.parse
 from typing import Any, Callable, List, Tuple
 
 import slopydev_playtest_server as server
@@ -139,14 +140,20 @@ class Editor:
             end_crash_window(self.pid)
         return "Unreal was closed or had crashed, and was started again. " + self.start()
 
+    def command(self) -> List[str]:
+        """Unreal keeps the address that this project had. Without that, a second open project could take it."""
+        port = urllib.parse.urlsplit(self.url).port or 8000
+        return [str(self.engine / "Engine/Binaries/Win64/UnrealEditor.exe"), str(self.uproject), "-AutoDeclinePackageRecovery",
+                f"-ModelContextProtocolPort={port}"]
+
     def command_line(self) -> str:
-        return subprocess.list2cmdline([str(self.engine / "Engine/Binaries/Win64/UnrealEditor.exe"), str(self.uproject), "-AutoDeclinePackageRecovery"])
+        return subprocess.list2cmdline(self.command())
 
     def start(self) -> str:
         """Builds the project's own C++, starts Unreal and opens the level. Returns the build's errors, if any."""
         problem = self.build()
         level = self.level
-        subprocess.Popen([str(self.engine / "Engine/Binaries/Win64/UnrealEditor.exe"), str(self.uproject), "-AutoDeclinePackageRecovery"],
+        subprocess.Popen(self.command(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=DETACHED, close_fds=True)
         if not self._wait(self.answers, START_TIMEOUT_S):
             raise EditorError("Unreal did not start." + (f" The build had failed:\n{problem}" if problem else ""))

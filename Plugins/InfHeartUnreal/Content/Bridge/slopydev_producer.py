@@ -31,7 +31,7 @@ TURN_TIMEOUT_S = 3 * 3600
 SILENCE_S = 45 * 60
 PLAN_TRIES = 3
 TASK_MINUTES, WHOLE_MINUTES, FULL_MINUTES = 12, 20, 40
-WHOLE_FOCUS = ("First of all, play the game once in one go from the title screen to its end, without any test start: the faults hide where one part "
+WHOLE_FOCUS = ("First of all, play the game once in one go from the title screen to its end, part after part: the faults hide where one part "
                "passes into the next. A key that keeps the hero alive is allowed. After that: ")
 TEST_GRACE_S = 15 * 60
 LIMIT_WAIT_S = 30 * 60
@@ -158,11 +158,13 @@ class Producer:
                 if is_limit:
                     self.wait_for_limit("the builder", getattr(exc, "resets_at", 0.0))
                     self.keep(doing=doing)
+                    self.editor.ensure_up()  # hours may have passed: never let the builder go on in another project
                     continue
                 failures += 1
                 if failures >= MAX_FAILURES_IN_A_ROW:
                     raise Stop(f"The builder failed {failures} times in a row: {exc}") from exc
                 self.pause(30)
+                self.editor.ensure_up()
             finally:
                 self.close_builder()
 
@@ -285,6 +287,8 @@ class Producer:
             "## Already done, and must keep working\n" + ("\n".join(f"- {d}" for d in done) or "- Nothing yet."),
             "## Faults that the Critic still sees in this version. Repair them along with your task\n"
             + ("\n".join(f"- {f}" for f in self.state["best"].get("faults") or []) or "- None that is known."),
+            "## Small faults that the Critic saw. Repair them too, once your task works. Look first whether each one is still there\n"
+            + ("\n".join(f"- {f}" for f in self.state["best"].get("small") or []) or "- None that is known."),
             "## Design targets of this game\n" + playbook.for_project(self.project),
             f"## If Unreal crashes\nRead the newest folder in Saved/Crashes, fix the cause, and start it again with:\n{self.editor.command_line()}",
         ])
@@ -313,7 +317,7 @@ class Producer:
             if verdict.is_passed or rules.is_enough(task, verdict):
                 self.accept(task, report, "done", verdict.untested)
                 return
-            if rules.is_step_up(verdict, report, self.state["best"]):
+            if rules.is_step_up(verdict, report, self.state["best"], task):
                 self.save_better(task, report)
             feedback = self.feedback(verdict, report)
             if verdict.is_worse and was_worse:
@@ -374,7 +378,10 @@ class Producer:
     def save_version(self, label: str, task: Json, report: Json) -> str:
         """The version that the work goes back to from now on."""
         name = self.saved.take(label)
-        best = {**rules.measure(report), "snapshot": name}
+        before = self.state["best"]
+        known = before.get("small", []) if before.get("task") == task["id"] else []  # an earlier task's were given to this builder
+        best = {**rules.measure(report), "works": rules.still_works(report, before.get("works", [])), "snapshot": name, "task": task["id"],
+                "small": rules.small_faults(report, known)}
         self.keep(best=best, has_unconfirmed_work=False, scores=[*self.state["scores"], best["score"]])
         self.log("version_saved", name=name, task=task["id"], score=best["score"], label=label)
         return name

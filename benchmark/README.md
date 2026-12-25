@@ -14,6 +14,9 @@ python benchmark/run.py report       # all results so far
 - Projects are made in `Documents\SlopyBenchmark`, or in the folder you give with `--into`. They are never deleted.
 - `results.jsonl` holds one line for each run.
 - When a plan's usage limit is reached, the run waits for its end and gets the time back (`waited_h`), so it can take longer.
+- A run that broke off, for example because of a fault or a closed Unreal, can go on with the hours it had left:
+  `python benchmark/run.py brawler --resume <project folder>`. Its line in the results counts the `breaks`.
+- The run's Unreal listens on its own port (8015), so opening another project does not disturb it. For a fair frame rate, better do not.
 - Do not use the graphics card for other work during a run: the exam measures the frame rate too.
 
 **Exam score:** each of the 10 checks counts 10 points when it works, 5 when it works but in a lazy way, else 0.

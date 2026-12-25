@@ -213,6 +213,21 @@ def test_a_turn_cut_off_by_the_limit_is_not_finished_work(make: Callable[..., Re
     assert job.state["usage"]["cost_usd"] == 11
 
 
+def test_after_a_wait_the_builder_goes_on_only_in_its_own_project(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
+    job = make([])
+    monkeypatch.setattr(job, "pause", lambda _: None)
+    limit = {"problem": {"text": "You've hit your 5-hour limit", "is_limit": True, "resets_at": time.time() + 5000}}
+    builder = with_builder(job, monkeypatch, [limit, {"problem": None}])
+
+    def another_project() -> str:
+        raise producer.editor_tools.EditorError("Another project is open in Unreal")
+
+    job.editor.ensure_up = another_project
+    with pytest.raises(producer.editor_tools.EditorError):
+        producer.Producer.turn(job, "go")
+    assert builder.asked == ["go"]
+
+
 def test_a_broken_builder_ends_the_job_instead_of_being_tested(make: Callable[..., Rehearsal], monkeypatch: pytest.MonkeyPatch) -> None:
     job = make([])
     with_builder(job, monkeypatch, [{"problem": {"text": "Please run /login", "is_limit": False, "resets_at": 0}}] * 4)
@@ -446,7 +461,28 @@ def test_a_better_game_is_kept_although_its_task_is_not_finished(make: Callable[
     (8, [{"severity": "blocker"}], {"score": 6, "works": [], "blockers": 1}, False), (8, [], {"score": 6, "works": [DODGE.lower()], "blockers": 0}, False)])
 def test_only_a_really_better_game_is_kept(score: float, findings: List[dict], before: dict, is_better: bool) -> None:
     seen = report({DODGE: "broken"}, score, findings)
-    assert rules.is_step_up(rules.judge(PLAN["tasks"][0], seen, before), seen, before) is is_better
+    assert rules.is_step_up(rules.judge(PLAN["tasks"][0], seen, before), seen, before, PLAN["tasks"][0]) is is_better
+
+
+@pytest.mark.parametrize("first,known,score,findings,is_better", [
+    ("works", [], 7.3, [], True),  # a new promise works: a slightly lower score is only the Critic's mood
+    ("works", ["blows feel heavy"], 7.3, [], False),  # it worked before, so nothing was gained
+    ("lazy", [], 7.3, [], False),
+    ("works", [], 6.9, [], False),
+    ("works", [], 7.3, [{"title": "Crash", "severity": "blocker"}], False),
+])
+def test_a_new_part_that_works_is_kept_although_the_score_did_not_rise(first: str, known: List[str], score: float, findings: List[dict], is_better: bool) -> None:
+    task = {"id": "temple", "title": "Temple", "done_when": ["Blows feel heavy", "The gate looks whole"]}
+    before = {"score": 7.4, "works": known, "blockers": 0}
+    seen = report({"Blows feel heavy": first, "The gate looks whole": "broken"}, score, findings)
+    assert rules.is_step_up(rules.judge(task, seen, before), seen, before, task) is is_better
+
+
+def test_what_was_confirmed_earlier_is_remembered_until_it_breaks(make: Callable[..., Rehearsal]) -> None:
+    job = make([])
+    job.keep(first_version=job.saved.take("first"), best={"score": 6, "works": [DODGE.lower(), "the gate opens", "the bell rings"], "blockers": 0})
+    job.save_version("done", PLAN["tasks"][0], report({BLOCK: "works", DODGE: "not_tested", "The gate opens": "dropped"}))
+    assert job.state["best"]["works"] == [BLOCK.lower(), DODGE.lower(), "the bell rings"]
 
 
 def test_a_test_ends_at_once_when_the_graphics_card_failed(make: Callable[..., Rehearsal], tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -544,3 +580,30 @@ def test_a_critic_that_saw_no_pictures_is_not_believed(make: Callable[..., Rehea
     run.set_status("done")
     job.editor.critic = lambda tool, _: {"folder": str(run.folder)}
     assert producer.Producer.test(job, "x", [], "", 12) == {} and "pictures" in job.test_problem
+
+
+def small(title: str, severity: str = "minor") -> dict:
+    return {"title": title, "severity": severity, "actual": "seen", "recommended_fix": "mend it"}
+
+
+def test_small_faults_reach_the_next_builder_too(make: Callable[..., Rehearsal]) -> None:
+    whole, look = rules.new_tasks({**TWO, "tasks": [{**TWO["tasks"][0], "is_whole_game": False}, TWO["tasks"][1]]})
+    first = report({DODGE: "works", BLOCK: "works"}, 6, [small("Text is hard to read"), small("Shield clips the hand", "polish")])
+    job = make([first, report({look["done_when"][0]: "works"}, 6)], tasks=[whole, look])
+    job.keep(first_version=job.saved.take("first"))
+    job.finish_tasks()
+    assert "Text is hard to read. Suggested: mend it" in job.words[1] and "Shield clips" in job.words[1]
+    assert job.state["best"]["small"] == []  # that builder was told, and the Critic did not see them again
+
+
+def test_small_faults_are_few_and_the_newest_come_first() -> None:
+    many = report({}, 6, [small(f"polish {n}", "polish") for n in range(9)] + [small("minor one")])
+    faults = rules.small_faults(many, ["old one"])
+    assert len(faults) == rules.MAX_SMALL and faults[0].startswith("minor one") and "old one" not in faults
+
+
+def test_the_last_round_repairs_the_small_faults_in_one_task() -> None:
+    tasks = rules.polish_tasks(report({DODGE: "lazy"}, 7, [small("Text is hard to read"), small("Shield clips")]), 1)
+    assert [t["id"] for t in tasks] == ["polish-1-1", "polish-1-small"] and len(tasks[1]["done_when"]) == 2
+    crowded = report({f"promise number {n}": "broken" for n in range(9)}, 7, [small("Text is hard to read")])
+    assert len(rules.polish_tasks(crowded, 1)) == rules.POLISH_PER_ROUND

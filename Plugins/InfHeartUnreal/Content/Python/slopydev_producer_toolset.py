@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import subprocess
 import sys
@@ -51,7 +50,7 @@ def _launch(folder: pathlib.Path, *more: str) -> int:
     with (folder / "producer_errors.txt").open("ab") as errors:
         process = subprocess.Popen(  # noqa: S603
             [unreal.get_interpreter_executable_path(), "-u", str(_BRIDGE / "slopydev_producer.py"), "--folder", str(folder),
-             "--uproject", str(uproject), "--engine", str(engine), "--url", os.environ.get("SLOPYDEV_MCP_URL", critic.DEFAULT_URL), *more],
+             "--uproject", str(uproject), "--engine", str(engine), "--url", critic.address.own_url(), *more],
             stdin=subprocess.DEVNULL, stdout=errors, stderr=errors, creationflags=DETACHED, close_fds=True)
     store.write_json(folder / "state.json", {**store.read_json(folder / "state.json", {}), "state": "starting", "pid": process.pid})
     return process.pid

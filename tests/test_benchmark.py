@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
+import datetime
 import json
 import pathlib
 import sys
+import time
 
 import pytest
 
@@ -70,3 +73,39 @@ def test_results_of_the_old_exam_are_marked() -> None:
             "hours": 7.35, "usage": {}, "builder": "claude"}
     table = benchmark.show([line, {**line, "exam": 90, "exam_rules": benchmark.EXAM_RULES}])
     assert "80*" in table and "90*" not in table and "* " in table.splitlines()[-1]
+
+
+def broken_off(project: pathlib.Path, **changes: object) -> pathlib.Path:
+    folder = project / benchmark.RUNS / "20261225-085757"
+    folder.mkdir(parents=True)
+    (project / "Game.uproject").write_text("{}", encoding="utf-8")
+    ended = 1_800_000_000
+    state = {"state": "failed", "deadline": ended + 7200, "tasks": [{"id": "a"}], "started": "2026-12-25T08:57:57",
+             "updated": datetime.datetime.fromtimestamp(ended).isoformat(), **changes}
+    (folder / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    return folder / "state.json"
+
+
+def test_a_run_that_broke_off_goes_on_with_the_hours_it_had_left(tmp_path: pathlib.Path) -> None:
+    file = broken_off(tmp_path)
+    assert benchmark.resume(tmp_path) == (tmp_path / "Game.uproject", file.parent)
+    state = json.loads(file.read_text(encoding="utf-8"))
+    assert state["deadline"] == pytest.approx(time.time() + 7200, abs=5) and state["breaks"] == 1 and state["tasks"] == [{"id": "a"}]
+
+
+def test_a_finished_run_cannot_go_on(tmp_path: pathlib.Path) -> None:
+    broken_off(tmp_path, state="done")
+    with pytest.raises(benchmark.CannotRun):
+        benchmark.resume(tmp_path)
+
+
+def test_a_run_that_broke_off_gets_no_exam_and_no_result(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    broken_off(tmp_path)
+    monkeypatch.setattr(benchmark, "find_engine", lambda: tmp_path)
+    monkeypatch.setattr(benchmark, "check_ready", lambda _: None)
+    monkeypatch.setattr(benchmark.subprocess, "run", lambda *_, **__: None)
+    monkeypatch.setattr(benchmark, "RESULTS", tmp_path / "results.jsonl")
+    args = argparse.Namespace(resume=tmp_path, is_trial=False)
+    with pytest.raises(benchmark.CannotRun, match="--resume"):
+        benchmark.run_game("brawler", args, BOOK)
+    assert not (tmp_path / "results.jsonl").exists()

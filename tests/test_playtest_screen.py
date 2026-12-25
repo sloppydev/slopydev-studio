@@ -175,3 +175,17 @@ def test_an_exam_has_only_its_own_questions(run: store.Run, tmp_path: pathlib.Pa
     assert "- Q1" in words and "the old report" not in words and "Must still work" not in words and "add none" in words
     run.finish({**SUMMARY, "checklist": [{"item": "Q1", "status": "works", "why": "seen"}]})
     assert store.read_json(run.folder.parent / "checklist.json", None) is None
+
+
+def test_menus_that_a_game_makes_itself_are_read_too() -> None:
+    """Copied from Unreal 5.9: it adds the widget's own name to everything that the game made."""
+    tree = "\n".join([
+        'window "Bench - Unreal Editor" [pos=0,0 size=2560,1392] [ref=w_1]',
+        '  viewport [focused] [pos=4,134 size=1523,1222] [ref=vp_1]',
+        '    text "THE\\nLAST BELL" [pos=99,470 size=607,262] [umg=TextBlock_3(TextBlock)] [ref=x_11]',
+        '    button "BEGIN" [pos=99,872 size=487,66] [umg=SiegeButton_0(SiegeButton)] [ref=b_23]',
+        '      text "BEGIN" [pos=133,886 size=96,38] [umg=TextBlock_0(TextBlock)] [ref=x_13]',
+    ])
+    seen = screen.game_screen(tree)
+    assert [w.text for w in seen] == ["THE\nLAST BELL", "BEGIN", "BEGIN"]
+    assert screen.find(seen, "begin").ref == "b_23"

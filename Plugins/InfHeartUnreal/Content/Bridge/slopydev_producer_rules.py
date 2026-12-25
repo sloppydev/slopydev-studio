@@ -21,6 +21,8 @@ IDEAS_PER_ROUND = 2  # new things may not crowd out repairs
 MIN_IMPACT = 3
 OPEN = ("lazy", "broken", "missing")
 SERIOUS = ("blocker", "major")
+SMALL = ("minor", "polish")
+MAX_SMALL = 8  # more would crowd out the task itself
 REPAIR = "repair-"
 REPAIR_LINES = 4
 WHOLE_PROMISE = "The game can be played in one go from the title screen to its end: each part starts by itself after the one before, and nobody gets stuck"
@@ -88,6 +90,16 @@ def serious(report: Json) -> List[Json]:
     return sorted((f for f in report.get("findings") or [] if f.get("severity") in SERIOUS), key=lambda f: SERIOUS.index(f["severity"]))
 
 
+def _small(report: Json) -> List[Json]:
+    return sorted((f for f in report.get("findings") or [] if f.get("severity") in SMALL), key=lambda f: SMALL.index(f["severity"]))
+
+
+def small_faults(report: Json, known: List[str]) -> List[str]:
+    """What separates a finished game from one that only works. The newest come first, because the older ones may be repaired by now."""
+    lines = [f"{f.get('title')}. Suggested: {f.get('recommended_fix', '')}"[:400] for f in _small(report)]
+    return list(dict.fromkeys([*lines, *known]))[:MAX_SMALL]
+
+
 def measure(report: Json) -> Json:
     """What a later version is compared with."""
     return {
@@ -124,10 +136,19 @@ def judge(task: Json, report: Json, best: Json) -> Judgement:
     return Judgement(is_passed and not untested, is_worse, reasons, untested)
 
 
-def is_step_up(verdict: Judgement, report: Json, best: Json) -> bool:
+def is_step_up(verdict: Judgement, report: Json, best: Json, task: Json) -> bool:
     """Not finished, but a better game than the last one that was saved. It must not be lost when the time ends."""
-    now = measure(report)
-    return not verdict.is_worse and not now["blockers"] and now["score"] > best.get("score", 0)
+    now, before = measure(report), best.get("score", 0)
+    if verdict.is_worse or now["blockers"]:
+        return False
+    has_new_part = bool({same(line) for line in task["done_when"]} & set(now["works"]) - set(best.get("works", [])))
+    return now["score"] > before or (has_new_part and now["score"] > before - MIN_GAIN)  # less than that is only the Critic's mood
+
+
+def still_works(report: Json, known: List[str]) -> List[str]:
+    """What was confirmed earlier and was not tested this time counts on, so that its loss is noticed later."""
+    statuses = _statuses(report)
+    return list(dict.fromkeys([*measure(report)["works"], *(k for k in known if statuses.get(k, {}).get("status", "not_tested") == "not_tested")]))
 
 
 def together(first: Json, second: Json) -> Json:
@@ -168,8 +189,14 @@ def polish_tasks(report: Json, round_number: int) -> List[Json]:
     """What the full playthrough still found, the worst first."""
     wishes = [(f["title"], str(f.get("recommended_fix", "")), f"This no longer happens: {f['title']}") for f in serious(report)]
     wishes += [(c["item"], str(c.get("why", "")), c["item"]) for c in _statuses(report).values() if c.get("status") in OPEN]
-    return [{"id": f"polish-{round_number}-{n}", "title": title[:200], "why": why[:1500], "done_when": [line[:290]], "state": "todo", "attempts": 0}
-            for n, (title, why, line) in enumerate(wishes[:POLISH_PER_ROUND], 1)]
+    tasks = [{"id": f"polish-{round_number}-{n}", "title": title[:200], "why": why[:1500], "done_when": [line[:290]], "state": "todo", "attempts": 0}
+             for n, (title, why, line) in enumerate(wishes[:POLISH_PER_ROUND], 1)]
+    small = _small(report)[:MAX_SMALL]
+    if not small or len(tasks) >= POLISH_PER_ROUND:
+        return tasks
+    return [*tasks, {"id": f"polish-{round_number}-small", "title": "Repair the small faults", "state": "todo", "attempts": 0,
+                     "why": " | ".join(f"{f['title']}: {f.get('recommended_fix', '')}" for f in small)[:3000],
+                     "done_when": [f"This no longer happens: {f['title']}"[:290] for f in small]}]
 
 
 def repair_task(task: Json, report: Json) -> Json:

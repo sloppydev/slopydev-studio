@@ -23,7 +23,7 @@ DULL_CLASSES = re.compile(r"^(StaticMeshActor|WorldSettings|Brush|.*Light|.*Volu
 THROTTLE = "bThrottleCPUWhenNotForeground"
 
 _paused_by_us = False
-_throttle_before: Optional[bool] = None
+_throttle_before: Optional[bool] = globals().get("_throttle_before")  # kept when this file is loaded again
 
 
 def _world() -> unreal.World:
@@ -113,6 +113,37 @@ def state() -> str:
     }
     report["nearby"] = _nearby(world, pawn, aim.yaw)
     return json.dumps(report)
+
+
+def _is_down(actor: unreal.Actor) -> bool:
+    """Dead, for any game: it says so, its health is gone, or it can no longer be touched or seen."""
+    stats = {name.lower(): value for name, value in _stats(actor).items()}
+    if any(value is True and re.search(r"dead|died|dying", name) for name, value in stats.items()):
+        return True
+    health = [v for n, v in stats.items() if n in ("health", "current_health", "hp") and isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if health and health[0] <= 0:
+        return True
+    return not actor.get_actor_enable_collision() or bool(actor.get_editor_property("hidden"))
+
+
+def face(target: str) -> str:
+    """Turns the player to the nearest living character. `target` is a part of its name or class, when some are friends."""
+    world = _world()
+    pawn = unreal.GameplayStatics.get_player_pawn(world, 0)
+    controller = unreal.GameplayStatics.get_player_controller(world, 0)
+    seen: Dict[str, Any] = {"paused": unreal.GameplayStatics.is_game_paused(world), "has_player": pawn is not None, "enemies": 0,
+                            "cursor": bool(controller and controller.get_editor_property("show_mouse_cursor"))}
+    if pawn is None or controller is None:
+        return json.dumps(seen)
+    origin, wanted = pawn.get_actor_location(), target.strip().lower()
+    alive = [a for a in unreal.GameplayStatics.get_all_actors_of_class(world, unreal.Pawn)
+             if a != pawn and wanted in f"{a.get_actor_label()} {a.get_class().get_name()}".lower() and not _is_down(a)]
+    if not alive:
+        return json.dumps(seen)
+    nearest = min(alive, key=lambda a: origin.distance(a.get_actor_location()))
+    place, aim = nearest.get_actor_location(), controller.get_control_rotation()
+    controller.set_control_rotation(unreal.Rotator(roll=0.0, pitch=aim.pitch, yaw=aim.yaw + _bearing(origin, aim.yaw, place)))
+    return json.dumps({**seen, "enemies": len(alive), "name": nearest.get_actor_label(), "distance_m": round(origin.distance(place) / CM_PER_M, 2)})
 
 
 def freeze() -> str:
