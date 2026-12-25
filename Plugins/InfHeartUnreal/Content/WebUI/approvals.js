@@ -16,23 +16,31 @@ const SlopyApprovals = (function () {
   const NO_UNDO_TOOLS = ['runprocess', 'loadlevel', 'loadassetrevision', 'tripotextto3d', 'tripoimageto3d', 'fabsignin',
     'resolve', 'resolvemine', 'resolvetheirs', 'resolvecomplete', 'fixupredirectors'];
   const SCRIPT_TOOL_WORDS = ['python', 'execute', 'script', 'batch'];
-  const SAFE_IMPORTS = ['unreal', 'math', 'json', 'random', 're', 'time'];
-  const RISKY_SCRIPT = new RegExp(['delete', 'remove', 'destroy', 'unlink', 'rmtree', 'rename', 'overwrite', 'consolidate', 'revert',
-    'exec', 'eval', '\\bsystem\\s*\\(', 'console', 'command', 'quit', '\\bexit', 'write', '\\bopen\\s*\\(', '\\bcompile\\s*\\(', '__',
-    'getattr', 'setattr', 'globals', 'load_level', 'load_map', 'new_level', 'reload', 'download', 'https?:',
-    'call_method', '\\bvars\\b', '\\bos\\b', '\\bsys\\b', '\\bmodules\\b', '\\._', 'check_?(in|out)', 'source_?control', 'move_', 'export',
-    'replace_existing', '\\.py\\b'].join('|'), 'i');
-  // A script runs unasked only if every call in it is one of these. A list of bad calls would always miss some.
-  const SAFE_CALLS = ['print', 'len', 'range', 'str', 'int', 'float', 'bool', 'list', 'dict', 'set', 'tuple', 'sorted', 'reversed', 'min',
-    'max', 'sum', 'round', 'abs', 'enumerate', 'zip', 'any', 'all', 'isinstance', 'super'];
-  const SAFE_METHODS = ['append', 'extend', 'insert', 'format', 'join', 'split', 'strip', 'lstrip', 'rstrip', 'lower', 'upper', 'title',
-    'replace', 'startswith', 'endswith', 'items', 'keys', 'values', 'index', 'dumps', 'loads', 'sub', 'match', 'group', 'sleep', 'time',
-    'sqrt', 'sin', 'cos', 'tan', 'atan2', 'hypot', 'radians', 'degrees', 'floor', 'ceil', 'pow', 'uniform', 'randint', 'random', 'choice',
-    'shuffle', 'seed', 'gauss', 'cast', 'length', 'lerp', 'normal', 'to_tuple', 'does_asset_exist', 'does_directory_exist'];
-  const SAFE_METHOD_VERBS = ['get', 'set', 'find', 'list', 'is', 'has', 'add', 'spawn', 'create', 'make', 'log', 'save', 'load', 'duplicate',
-    'attach', 'modify', 'select', 'import', 'count', 'connect', 'k2'];
-  const BEFORE_BRACKET = ['if', 'elif', 'while', 'for', 'in', 'is', 'and', 'or', 'not', 'return', 'yield', 'else', 'lambda', 'assert', 'with', 'as'];
+  const SAFE_IMPORTS = ['unreal', 'math', 'json', 'random', 're', 'time', 'asyncio', 'os', 'sys', 'pathlib', 'glob', 'datetime', 'collections',
+    'itertools', 'functools', 'traceback', 'textwrap', 'string', 'statistics', 'colorsys', 'copy', 'typing', 'dataclasses', 'enum'];
+  // What a script does inside the open project can be undone or is saved in a version. These reach past that: they delete or replace
+  // files and assets, throw an unsaved level away, leave Unreal, or hide what they call.
+  const RISKY_SCRIPT = new RegExp(['\\bdelete_(?!all_material_expressions|material_expression)', 'delete_object', 'consolidate', 'revert',
+    'rename_(asset|director|file|loaded)', 'move_(asset|director|file|folder)', '\\.(unlink|rmdir|rename|truncate|write_text|write_bytes|touch|chmod)\\b',
+    '\\.replace\\s*\\(\\s*[^,()]*\\)', 'rmtree', 'overwrite', 'replace_existing', 'exporter', '\\bexport_', '_export_', 'export_task',
+    'source_?control', 'check_?(in|out)', 'load_level', 'load_map', 'new_level', 'new_blank_map', 'open_level', 'reload',
+    'quit', '\\bexit\\s*\\(', 'request_exit', '\\bsystem\\s*\\(', 'execute_process', 'create_proc', 'launch_', 'download', 'https?:',
+    '\\bopen\\b', '\\bexec\\b', '\\beval\\b', '\\bcompile\\s*\\(', '__(?!name__|file__)', '\\bgetattr\\b', '\\bsetattr\\b', '\\bvars\\b', '\\bglobals\\b',
+    '\\blocals\\b', '\\bmodules\\b', '\\bcall_method\\b', 'execute_console_command', '\\._', '\\.py\\b'].join('|'), 'i');
+  // Forms of the calls above that are harmless, because the script shows exactly what they do. They are taken out before the check.
+  const PLAIN_NAME = `\\s*['"](\\w+)['"]\\s*[,)]`;
+  const HARMLESS = [
+    new RegExp(`\\bgetattr\\s*\\(\\s*[\\w.]+\\s*,${PLAIN_NAME}`, 'g'),
+    new RegExp(`\\.call_method\\s*\\(${PLAIN_NAME}`, 'g'),
+    // A value out of an enum, such as getattr(unreal.TextJustify, name). A library would hide which function is called.
+    /\bgetattr\s*\(\s*unreal\.\w+(?<!Library|Subsystem|Utils|Statics|Tools|SourceControl)\s*,\s*\w+\s*\)(?!\s*\()/g,
+    /\bopen\s*\(\s*(?:[\w.]+|r?"[^"\n]*"|r?'[^'\n]*')\s*(?:,\s*['"]r[bt]?['"]\s*)?(?:,\s*encoding\s*=\s*['"][\w-]+['"]\s*)?\)/g,
+    /\.execute_console_command\s*\(\s*[\w.()]+\s*,\s*['"](?:r\.|t\.|sg\.|stat |show |viewmode )[\w. -]*['"]/gi
+  ];
+  const SAFE_OS = /^\s*\.\s*(path|listdir|scandir|walk|makedirs|mkdir|getcwd|stat|sep|linesep|getpid|fspath)\b/;
+  const SAFE_SYS = /^\s*\.\s*(version|version_info|platform|path|maxsize|executable)\b/;
   const LOOK_COMMAND = /^(ls|dir|pwd|cat|type|Get-ChildItem|Get-Content|Get-Location|Test-Path)( [\w .:\\/*'"-]+)?$/i;
+  const SHOW_COMMAND = /^(Select-Object|Sort-Object|Measure-Object|Format-Table|Format-List|Out-String)( [\w ,.*-]+)?$/i;
   const LOOK_GIT = /^git (status|log|diff)( (-s|--short|--stat|--oneline|-\d+))*$/;
   let rememberedKeys = [];
 
@@ -108,47 +116,73 @@ const SlopyApprovals = (function () {
     try { return JSON.parse(text); } catch (error) { return null; }  // not JSON: it is read as plain text
   }
 
-  function isSafeCall(before, ownFunctions) {
-    const called = before.match(/(\.\s*)?([A-Za-z_]\w*)\s*$/);
-    if (!called) return !/[\])}'"]\s*$/.test(before);  // a bracket that only groups, not one that calls a result
-    const [, dot, name] = called;
-    if (!dot) return SAFE_CALLS.includes(name) || BEFORE_BRACKET.includes(name) || ownFunctions.includes(name) || /^[A-Z]/.test(name);
-    const isOwnMethod = /\bself\s*\.\s*\w+\s*$/.test(before) && ownFunctions.includes(name);
-    return isOwnMethod || SAFE_METHODS.includes(name) || SAFE_METHOD_VERBS.includes(name.split('_')[0]) || /^[A-Z]/.test(name);
+  /** Every tool that the script names in call_tool, or null when one is only known while it runs. */
+  function toolsCalledIn(script) {
+    const calls = [...script.matchAll(/\bcall_tool\s*\(\s*(?:[A-Za-z_][\w.]*\s*\+\s*)?(?:['"]([\w.]+)['"]\s*[,)])?/g)];
+    return calls.every(call => call[1]) ? calls.map(call => call[1]) : null;
   }
+
+  function isSafeTool(name) {
+    const words = wordsOf(name);
+    return !toolReason(words, name) && !words.some(w => SCRIPT_TOOL_WORDS.includes(w));
+  }
+
+  function hasSafeImports(script) {
+    const lines = [...script.matchAll(/^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b.*|import[ \t]+(.+))$/gm)];
+    const names = lines.flatMap(m => (m[1] || m[2]).split(',').map(name => name.trim()));
+    // "import os as o" and "from os import remove" would hide what is called later.
+    const isHidden = lines.some(m => /^(os|sys)$/.test(m[1] || '')) || names.some(name => /^(os|sys)\s+as\b/.test(name));
+    return !isHidden && names.every(name => SAFE_IMPORTS.includes(name.split(/[\s.]/)[0]));
+  }
+
+  /** A module may be used only for looking and for making folders. */
+  const usesOnly = (body, module, safe) =>
+    [...body.matchAll(new RegExp(`\\b${module}\\b`, 'g'))].every(m => safe.test(body.slice(m.index + module.length)));
 
   function isSafeScript(text) {
     const script = text.normalize('NFKC').replace(/\\\r?\n/g, ' ');
-    if (RISKY_SCRIPT.test(script)) return false;
-    const importLine = /^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b.*|import[ \t]+(.+))$/gm;
-    const imports = [...script.matchAll(importLine)]
-      .flatMap(m => (m[1] || m[2]).split(',').map(name => name.trim().split(/[\s.]/)[0]));
-    const body = script.replace(importLine, '');
-    if (/\bimport\b/.test(body) || !imports.every(name => SAFE_IMPORTS.includes(name))) return false;
-    const ownFunctions = [...body.matchAll(/\bdef\s+([A-Za-z_]\w*)/g)].map(m => m[1]);
-    return [...body.matchAll(/\(/g)].every(m => isSafeCall(body.slice(Math.max(0, m.index - 200), m.index), ownFunctions));
+    const body = script.replace(/^[ \t]*(?:from[ \t]+[\w.]+[ \t]+import\b.*|import[ \t]+.+)$/gm, '');
+    if (/\bimport\b/.test(body) || !hasSafeImports(script)) return false;
+    const named = [...body.matchAll(HARMLESS[1])].map(m => m[1]);
+    const tools = toolsCalledIn(body);
+    if (!tools || ![...tools, ...named].every(isSafeTool)) return false;
+    const rest = HARMLESS.reduce((left, harmless) => left.replace(harmless, ' '), body);
+    return !RISKY_SCRIPT.test(rest) && usesOnly(rest, 'os', SAFE_OS) && usesOnly(rest, 'sys', SAFE_SYS);
   }
 
   function scriptReason(args, words) {
-    if (textsIn(args).every(isSafeScript)) return '';
+    const texts = textsIn(args);
+    // A batch names its steps in single words, such as "delete".
+    const hasLastingStep = words.includes('batch') && texts.some(t => /^\w+$/.test(t) && wordsOf(t).some(w => NO_UNDO_WORDS.includes(w)));
+    if (!hasLastingStep && texts.every(isSafeScript)) return '';
     return words.includes('batch') ? 'This batch deletes something or does more than a simple change.'
       : 'This script may do something that cannot be undone.';
   }
 
   function commandReason(raw) {
     const command = isObject(raw) && typeof raw.CommandLine === 'string' ? raw.CommandLine.trim() : '';
-    return LOOK_COMMAND.test(command) || LOOK_GIT.test(command) ? '' : 'Auto mode cannot tell that this is safe to undo.';
+    const [first, ...then] = command.split('|').map(part => part.trim());
+    const isLook = LOOK_GIT.test(command) || (LOOK_COMMAND.test(first) && then.every(part => SHOW_COMMAND.test(part)));
+    return isLook ? '' : 'Auto mode cannot tell that this is safe to undo.';
   }
 
-  /** Why Auto mode should stop and ask, or '' when it may go ahead. Anything unknown asks. */
+  /** Why this Unreal tool cannot be undone, or ''. A tool is judged by its name. */
+  function toolReason(words, toolset) {
+    if (isLookOnly(words)) return '';
+    const isBlueprint = /DslToolset(\.|$)/.test(toolset);  // its Write changes a graph in the editor, not a file
+    const isLasting = NO_UNDO_TOOLS.includes(words.join('')) || words.some(w => NO_UNDO_WORDS.includes(w) && !(isBlueprint && w === 'write'));
+    return isLasting ? 'This cannot be undone.' : '';
+  }
+
+  /** Why Auto mode should stop and ask, or '' when it may go ahead. */
   function autoReason(params) {
     const raw = params && params.toolCall && params.toolCall.rawInput;
     if (isCatalogLookup(raw)) return '';
     const call = unrealCall(raw);
     if (!call) return commandReason(raw);
     const words = wordsOf(call.tool);
-    if (isLookOnly(words)) return '';
-    if (NO_UNDO_TOOLS.includes(words.join('')) || words.some(w => NO_UNDO_WORDS.includes(w))) return 'This cannot be undone.';
+    const reason = toolReason(words, call.toolset);
+    if (reason || isLookOnly(words)) return reason;
     return words.some(w => SCRIPT_TOOL_WORDS.includes(w)) ? scriptReason(call.args, words) : '';
   }
 
